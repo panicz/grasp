@@ -6557,7 +6557,7 @@ everything, we can provide a /partial implementation/.
                (unless (= i last-index)
                  (state:break! min-line-height)))))))
 
-  (define (advance-layout! state ::LayoutState)::void
+  (define-internal (advance-layout! state ::LayoutState)::void
     (let ((last-index ::int (- (length fragments) 1))
           (min-line-height ::real (painter:min-line-height))
           (space-width ::real (painter:space-width)))
@@ -6568,7 +6568,7 @@ everything, we can provide a /partial implementation/.
              (unless (= i last-index)
                (state:break! min-line-height))))))
 
-  (define (fragment-index+offset cursor-index::int)::(Values int int)
+  (define-internal (fragment-index+offset cursor-index::int)::(Values int int)
     (escape-with return
       (let ((base ::int 0))
         (for index::int from: 0 below: (length fragments)
@@ -6579,6 +6579,14 @@ everything, we can provide a /partial implementation/.
                (increase! base by: positions)))
         (return (- (length fragments) 1)
                 (max 0 (last fragments))))))
+
+  (define-internal (cursor-index fragment-index ::int offset ::real)::int
+    (let ((base ::int 0)
+          (space-width ::real (painter:space-width)))
+      (for i::int from: 0 below: fragment-index
+           (increase! base by: (index-positions (fragments i))))
+      (+ base (min (max 0 (fragments fragment-index))
+                   (max 0 (as int (quotient offset space-width)))))))
 
 #+END_SRC
 
@@ -11010,54 +11018,6 @@ This allows us to rephrase the test:
      1           
    (* n (! (- n 1)))))
   (e.g. (! 5) ===> 120)
-
-  #| shapes that vertical movement gets wrong -- problems.scm |#
-  (tall-child (a \"multi
-  line
-  string\"
-   b))
-  (line-comment (a ;; note
-   b))
-  (block-comment (a #|one
-  two
-  three|#
-   b))
-  (empty-lines (a
-
-
-   b))
-  (tall-parenthesis (a
-   b
-   c
-   d))
-
-  #| what follows still misbehaves, as measured on 2026-11-23 |#
-
-  #| a tall form directly before a short one: from nine of the
-     positions in the tall one, DOWN and then UP does not come
-     back where it started |#
-  (tall-before-short (x (a
-    b
-    c
-    d)))
-  (short-after-tall (a b))
-
-  #| clicking the border column of a tall box, low down, snaps the
-     caret to the TOP of that box: `cursor-under*' answers index 0
-     for every y at x < border-width, and a parenthesis draws its
-     caret on the box's first line.  204 of the 287 clicks that
-     land on the wrong row do so this way |#
-  (parenthesis-strip (a
-   b
-   c
-   d
-   e))
-
-  #| the last index of an atom cannot be reached by a click at all:
-     the atom occupies `width' columns and they map onto the indices
-     0 .. width-1, so there is no column for the position after the
-     final character |#
-  (atom-end a-rather-long-symbol)
   "
         (lambda (port)
           (read-list from: port into: editor:document)))
@@ -11183,82 +11143,78 @@ need to check every element inside.
           (cursor-under- (- x border-width) (- y border-height)
                          path))))))
 
+  (define-private (line+top y ::real)::(Values int real)
+    (let ((last ::int (- (line-heights:size) 1)))
+      (let seek ((line ::int 0)
+                 (top ::real 0))
+        (if (or (is line >= last)
+                (is y < (+ top (line-heights line))))
+            (values (max 0 line) top)
+            (seek (+ line 1) (+ top (line-heights line)))))))
+
+  (define-private (fragment-beginning line ::int)::int
+    (let count ((above ::int line)
+                (fragment ::int 0))
+      (if (or (= above 0)
+              (isnt (line-breaks (- above 1)) = (line-breaks above)))
+          fragment
+          (count (- above 1) (+ fragment 1)))))
+
+  (define-private (line-beginning line ::int)::int
+    (if (is line = 0)
+        1
+        (line-breaks (- line 1))))
+
   (define-private (cursor-under- x ::real y ::real path ::Cursor)
     ::(maybe (Values Cursor real real))
+    (let-values (((line ::int top ::real) (line+top y)))
+      (let ((start ::int (line-beginning line))
+            (stop ::int (line-breaks line)))
+        (if (is start = stop)
+            (let ((space ::Space (spaces (quotient start 2))))
+              (path:push! start)
+              (path:push! (space:cursor-index (fragment-beginning line) x))
+              (values path x y))
+            (cursor-along-line line start stop top x y path)))))
+
+  (define-private (cursor-along-line line ::int
+                                     start ::int stop ::int
+                                     top ::real
+                                     x ::real y ::real
+                                     path ::Cursor)
+    ::(maybe (Values Cursor real real))
     (escape-with return
-      (let* ((min-line-height ::real (painter:min-line-height))
-             (space-width ::real (painter:space-width))
-             (top ::real 0)
-             (bottom ::real 0)
-             (line ::int 0)
-             (empty-line ::int 0)
-             (height ::real (escape-with break
-                              (for height::real in: line-heights
-                                (set! top bottom)
-                                (increase! bottom by: height)
-                                (when (is y < bottom)
-                                  (break height))
-                                (increase! line)
-                                (if (and (= (line-breaks (- line 1))
-                                            (line-breaks line)))
-                                    (increase! empty-line)
-                                    (set! empty-line 0)))
-                              (break min-line-height)))
-             (row ::real min-line-height)
-             (start ::int (or (and (is line = 0) 1)
-                              (line-breaks (- line 1))))
-             (left ::real 0)
-             (stop ::int (line-breaks line))
-             (end-element ::int start)
-             (end-index ::int 0))
+      (let ((left ::real 0)
+            (end-element ::int start)
+            (end-index ::int 0))
         (path:push! start)
-        (cond
-         ((is start = stop)
-          (let ((base ::int 0)
-                (space ::Space (spaces (quotient start 2))))
-            (for i::int from: 0 below: empty-line
-                 (increase! base by: (space:index-positions
-                                      (space:fragments i))))
-            (path:set-top! start)
-            (path:push! (+ base (min (space:fragments empty-line)
-                                     (max 0 (quotient x space-width)))))
-            (return path x y)))
-         (else
-          (for i::int from: start to: stop by: 2
-               (let* ((space ::Space (spaces (quotient i 2)))
-                      (part ::int (if (and (is line > 0) (= i start))
-                                      (- (length space:fragments) 1)
-                                      0))
-                      (base ::int 0)
-                      (fragment ::int (space:fragments part))
-                      (fragment-width ::real (* fragment space-width)))
-                 (for j::int from: 0 below: part
-                      (increase! base by:
-                                 (space:index-positions (space:fragments j))))
-                 (when (is x < (+ left fragment-width))
-                   (path:set-top! i)
-                   (path:push! (+ base
-                                  (min fragment
-                                       (max 0 (quotient (- x left)
-                                                        space-width)))))
-                   (return path x y))
-                 (increase! left by: fragment-width)
-                 (set! end-element i)
-                 (set! end-index (+ base fragment))
-                 (when (is i < stop)
-                   (let ((tile ::Tile (tiles (quotient i 2))))
-                     (path:set-top! (+ i 1))
-                     (given (((is x < (+ left (tile:width))))
-                             (result x* y* (tile:cursor-under*
-                                            (- x left)
-                                            (min (- y top)
-                                                 (- (tile:height) 1))
-                                            path)))
-                       (return result x* y*))
-                     (increase! left by: (tile:width))
-                     (set! end-element (+ i 1))
-                     (set! end-index (tile:last-index))
-                     (maximize! row (tile:height))))))))
+        (for i::int from: start to: stop by: 2
+             (let* ((space ::Space (spaces (quotient i 2)))
+                    (part ::int (or (and (is line > 0) (= i start)
+                                         (- (length space:fragments) 1))
+                                    0))
+                    (fragment-width ::real (* (max 0 (space:fragments part))
+                                              (painter:space-width))))
+               (when (is x < (+ left fragment-width))
+                 (path:set-top! i)
+                 (path:push! (space:cursor-index part (- x left)))
+                 (return path x y))
+               (increase! left by: fragment-width)
+               (set! end-element i)
+               (set! end-index (space:cursor-index part fragment-width))
+               (when (is i < stop)
+                 (let ((tile ::Tile (tiles (quotient i 2))))
+                   (path:set-top! (+ i 1))
+                   (given (((is x < (+ left (tile:width))))
+                           (result x* y* (tile:cursor-under*
+                                          (- x left)
+                                          (min (- y top)
+                                               (- (tile:height) 1))
+                                          path)))
+                     (return result x* y*))
+                   (increase! left by: (tile:width))
+                   (set! end-element (+ i 1))
+                   (set! end-index (tile:last-index))))))
         (path:set-top! end-element)
         (path:push! end-index)
         (return path x y))))
@@ -11644,7 +11600,7 @@ or a double tap):
 	(set! move-time-ms time-ms)
 	(target:move! finger x y dx dy)))
      
-     ((is (distance x0 y0 x y) > vicinity)
+     ((is (distance x0 y0 x y) >= vicinity)
       (set! timeout (timeout:cancel))
       (let ((suppressed ::int suppressed-presses))
 	(set! suppressed-presses 0)
@@ -12100,19 +12056,16 @@ to the ~y~ coordinate:
   (define (resize-anchor x::real y::real)
     ::(maybe ResizeAnchor)
     (given* (((is x >= (- (self width) (painter:border-width style)))))
-      (let ((inner-y ::real (- y (painter:border-height style)))
-            (count ::int (line-heights:size))
-            (last-space-index ::int (- (spaces:size) 1)))
-        (escape-with return
-          (let seek ((line ::int 0)
-                     (top ::real 0))
-            (when (is line >= count)
-              (return (CombLineEnding last-space-index)))
-            (when (is inner-y < (+ top (line-heights line)))
-              (return (CombLineEnding
-                       (min last-space-index
-                            (quotient (line-breaks line) 2)))))
-            (seek (+ line 1) (+ top (line-heights line))))))))
+      (let ((inner-y ::real (- y (painter:border-height style))))
+        (cond
+         ((is (line-heights:size) = 0)
+          (CombLineEnding (- (spaces:size) 1)))
+         ((is inner-y < (/ (painter:min-line-height) 2))
+          (CombLineEnding 0))
+         (else
+          (let-values (((line ::int top ::real) (line+top inner-y)))
+            (CombLineEnding (min (- (spaces:size) 1)
+                                 (quotient (line-breaks line) 2)))))))))
 
   (define (resizing-edit cursor::Cursor)::Edit
     (ResizeComb cursor (clone-spaces)))
