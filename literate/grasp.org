@@ -97,7 +97,9 @@ all the required files, and it can also be run from command
 line using Emacs' batch mode:
 
 #+BEGIN_SRC bash :tangle no
-emacs --batch grasp.org -l org --eval "(org-babel-tangle)"
+  emacs -Q --batch --eval '(setq enable-local-eval t)' -l org \
+        --eval '(let ((org-confirm-babel-evaluate nil)) \
+               (org-babel-tangle-file "grasp.org"))'
 #+END_SRC
 
 The files generated from this file will begin with
@@ -6277,7 +6279,7 @@ very nearly all of it.
     (define-internal (clear!)::void
       <<Cursor-modifed!>>
       (indices:clear!))
-    
+
     (delegate (toString)::String indices)
 
     (define (size)::int
@@ -6301,6 +6303,18 @@ very nearly all of it.
     (define (equals other ::Object)::boolean
       (given ((another ::Cursor other))
         (indices:equals another:indices)))
+
+    (define (precedes? other ::Cursor)::boolean
+      (escape-with return
+        (for i::int from: 0 below: (min
+                                    (other:indices:size)
+                                    (indices:size))
+             (cond
+              ((is (indices i) < (other:indices i))
+               (return #true))
+              ((is (indices i) > (other:indices i))
+               (return #false))))
+        (return #false)))
 
     (define (hashCode)::int
       (indices:hashCode))
@@ -6363,11 +6377,13 @@ rendering function for ~Comb~ and its thereabouts.
   (define style ::BorderStyle BorderStyle:Parentheses)
 
   (define (render! path ::Cursor)::void
-    (let ((at ::LayoutState (LayoutState))
-          (border-width ::real (painter:border-width style))
-          (index ::int 1)
-          (cursor ::Cursor (current-cursor))
-          (border-height ::real (painter:border-height style)))
+    (let* ((border-width ::real (painter:border-width style))
+           (index ::int 1)
+           (cursor ::Cursor (current-cursor))
+           (min-line-height ::real (painter:min-line-height))
+           (at ::LayoutState (LayoutState line-height: min-line-height))
+           (border-height ::real (painter:border-height style)))
+      <<Comb--before-rendering>>
       (painter:with-translation border-width border-height
         (lambda ()
           (path:push! index)
@@ -6375,6 +6391,7 @@ rendering function for ~Comb~ and its thereabouts.
                (let ((space ::Space (spaces i))
                      (tile ::Tile (tiles i)))
                  (path:set-top! index)
+                 <<Comb--before-space-rendering>>
                  (painter:with-translation at:left at:top
                    (lambda ()
                      (space:render! path at)))
@@ -6385,11 +6402,12 @@ rendering function for ~Comb~ and its thereabouts.
                      (tile:render! path)))
                  (increase! index)
                  (at:expand! (tile:width) (tile:height))))
-          (let ((last-space ::Space (last spaces)))
+          (let ((space ::Space (last spaces)))
+            <<Comb--before-last-space-rendering>>
             (path:set-top! index)
             (painter:with-translation at:left at:top
               (lambda ()
-                (last-space:render! path at))))
+                (space:render! path at))))
           (path:pop!)))
       (update-size-from-layout-state! at)
       (painter:draw-box! last-width last-height
@@ -6429,8 +6447,8 @@ rendering function for ~Comb~ and its thereabouts.
                  (tile ::Tile (tiles i)))
              (space:advance-layout! state)
              (state:expand! (tile:width) (tile:height))))
-      (let ((last-space ::Space (last spaces)))
-        (last-space:advance-layout! state))
+      (let ((space ::Space (last spaces)))
+        (space:advance-layout! state))
       (update-size-from-layout-state! state)))
 
 #+END_SRC
@@ -6455,7 +6473,7 @@ everything, we can provide a /partial implementation/.
   (define-static (empty)::Space
     (Space))
 
-  (define-private (index-positions fragment ::int)::int
+  (define-internal (index-positions fragment ::int)::int
     (max 1 (+ fragment 1)))
 
   (define (empty?)::boolean
@@ -6502,7 +6520,7 @@ everything, we can provide a /partial implementation/.
 
   (define-internal (widen! increment::int)::void
     (increase! (last fragments) by: increment as: int))
-  
+
 #+END_SRC
 
 
@@ -6511,6 +6529,8 @@ everything, we can provide a /partial implementation/.
     (let ((initial-left ::real state:left)
           (initial-top ::real state:top)
           (cursor ::Cursor (current-cursor))
+          (space-width ::real (painter:space-width))
+          (min-line-height ::real (painter:min-line-height))
           (last-index ::int (- (length fragments) 1)))
       (let-values (((caret-fragment caret-offset)
                     (if (cursor:active-at? path)
@@ -6527,24 +6547,26 @@ everything, we can provide a /partial implementation/.
                (when (= i caret-fragment)
                  (painter:with-translation
                      (+ (- state:left initial-left)
-                        (* caret-offset (painter:space-width)))
+                        (* caret-offset space-width))
                      (+ (- state:top initial-top)
                         (painter:border-height BorderStyle:Atom))
                    (lambda ()
                      (painter:mark-caret! (painter:atom-font)))))
-               (state:expand! (* (max 0 n) (painter:space-width))
-                              (painter:min-line-height))
+               (state:expand! (* (max 0 n) space-width)
+                              min-line-height)
                (unless (= i last-index)
-                 (state:break! (painter:min-line-height))))))))
+                 (state:break! min-line-height)))))))
 
   (define (advance-layout! state ::LayoutState)::void
-    (let ((last-index ::int (- (length fragments) 1)))
+    (let ((last-index ::int (- (length fragments) 1))
+          (min-line-height ::real (painter:min-line-height))
+          (space-width ::real (painter:space-width)))
       (for i::int from: 0 to: last-index
            (let ((n ::int (fragments i)))
-             (state:expand! (* (max 0 n) (painter:space-width))
-                            (painter:min-line-height))
+             (state:expand! (* (max 0 n) space-width)
+                            min-line-height)
              (unless (= i last-index)
-               (state:break! (painter:min-line-height)))))))
+               (state:break! min-line-height))))))
 
   (define (fragment-index+offset cursor-index::int)::(Values int int)
     (escape-with return
@@ -6557,7 +6579,7 @@ everything, we can provide a /partial implementation/.
                (increase! base by: positions)))
         (return (- (length fragments) 1)
                 (max 0 (last fragments))))))
-  
+
 #+END_SRC
 
 #+BEGIN_SRC scheme :tangle test/everything.sh
@@ -11008,6 +11030,34 @@ This allows us to rephrase the test:
    b
    c
    d))
+
+  #| what follows still misbehaves, as measured on 2026-11-23 |#
+
+  #| a tall form directly before a short one: from nine of the
+     positions in the tall one, DOWN and then UP does not come
+     back where it started |#
+  (tall-before-short (x (a
+    b
+    c
+    d)))
+  (short-after-tall (a b))
+
+  #| clicking the border column of a tall box, low down, snaps the
+     caret to the TOP of that box: `cursor-under*' answers index 0
+     for every y at x < border-width, and a parenthesis draws its
+     caret on the box's first line.  204 of the 287 clicks that
+     land on the wrong row do so this way |#
+  (parenthesis-strip (a
+   b
+   c
+   d
+   e))
+
+  #| the last index of an atom cannot be reached by a click at all:
+     the atom occupies `width' columns and they map onto the indices
+     0 .. width-1, so there is no column for the position after the
+     final character |#
+  (atom-end a-rather-long-symbol)
   "
         (lambda (port)
           (read-list from: port into: editor:document)))
@@ -11106,44 +11156,6 @@ some significant differences. For one, a ~Space~ is not a
 ~Tile~, so it do it doesn't have any definite width or
 height.
 
-#+BEGIN_SRC scheme :noweb-ref Space--remaining-methods :noweb no-export
-  (define (cursor-under* x ::real y ::real
-                         path ::Cursor
-                         position ::LayoutState)
-    ::(maybe (Values Cursor real real))
-    (escape-with return
-      (let ((last-fragment ::int (- (fragments:size) 1))
-            (space-width ::real (painter:space-width))
-            ;; a cursor index into a Space runs across all of its
-            ;; fragments, so the indices of every fragment but the
-            ;; first one begin where the preceding ones left off
-            (base ::int 0))
-        (for i::int from: 0 to: last-fragment
-           (let* ((fragment ::int (fragments i))
-                  (width ::real (* space-width (max 0 fragment)))
-                  (left ::real position:left))
-             (position:expand! width
-                               (painter:min-line-height))
-             (when (is position:top <= y
-                       < (+ position:top
-                            (painter:min-line-height)))
-               (when (is left <= x < (+ left width))
-                 (path:push! (+ base (nearby-int (/ (- x left)
-                                                    space-width))))
-                 (return path x y))
-               (unless (= i last-fragment)
-                 ;; to the right of this fragment, on its own
-                 ;; line: its last index.  A negative fragment
-                 ;; holds a single index, so that one is `base'
-                 (path:push! (+ base (max 0 fragment)))
-                 (return path x y))
-               (return #!null))
-             (increase! base by: (index-positions fragment)))
-           (unless (= i last-fragment)
-             (position:break! (painter:min-line-height))))
-        #!null)))
-
-#+END_SRC
 
 In the case of ~Comb~, we need to check whether the pointer
 position is at either of its parentheses, and otherwise we
@@ -11153,12 +11165,8 @@ need to check every element inside.
   (define (cursor-under* x ::real y ::real path ::Cursor)
     ::(maybe (Values Cursor real real))
     (escape-with return
-      (let* ((state ::LayoutState (LayoutState))
-             (border-width ::real
-                           (painter:border-width style))
-             (border-height ::real
-                            (painter:border-height style))
-             (index ::int 1))
+      (let ((border-width ::real (painter:border-width style))
+            (border-height ::real (painter:border-height style)))
         (cond
          ((or (is x < 0) (is x >= (width))
               (is y < 0) (is y >= (height)))
@@ -11172,70 +11180,154 @@ need to check every element inside.
           (path:push! (last-index))
           (return path x y))
          (else
-          (let ((inner-x ::real (- x border-width))
-                (inner-y ::real (- y border-height))
-                (line-end ::int 1)
-                (owner ::int 0)
-                (owner-left ::real 0)
-                (owner-width ::real 0)
-                (owner-top ::real 0))
-            (path:push! index)
-            (for i::int from: 0 below: (tiles:size)
-                 (let ((space ::Space (spaces i))
-                       (tile ::Tile (tiles i)))
-                   (when (is state:top <= inner-y)
-                     (set! line-end index))
-                   (path:set-top! index)
-                   (given ((result x* y*
-                                   (space:cursor-under*
-                                    inner-x inner-y path state)))
-                     (return result x* y*))
-                   (increase! index)
-                   (when (is state:top <= inner-y)
-                     (set! line-end index))
-                   (path:set-top! index)
-                   (let ((tile-left ::real state:left)
-                         (tile-top ::real state:top))
-                     (given ((result x* y*
-                                     (tile:cursor-under*
-                                      (- inner-x tile-left)
-                                      (- inner-y tile-top)
-                                      path)))
+          (cursor-under- (- x border-width) (- y border-height)
+                         path))))))
+
+  (define-private (cursor-under- x ::real y ::real path ::Cursor)
+    ::(maybe (Values Cursor real real))
+    (escape-with return
+      (let* ((min-line-height ::real (painter:min-line-height))
+             (space-width ::real (painter:space-width))
+             (top ::real 0)
+             (bottom ::real 0)
+             (line ::int 0)
+             (empty-line ::int 0)
+             (height ::real (escape-with break
+                              (for height::real in: line-heights
+                                (set! top bottom)
+                                (increase! bottom by: height)
+                                (when (is y < bottom)
+                                  (break height))
+                                (increase! line)
+                                (if (and (= (line-breaks (- line 1))
+                                            (line-breaks line)))
+                                    (increase! empty-line)
+                                    (set! empty-line 0)))
+                              (break min-line-height)))
+             (row ::real min-line-height)
+             (start ::int (or (and (is line = 0) 1)
+                              (line-breaks (- line 1))))
+             (left ::real 0)
+             (stop ::int (line-breaks line))
+             (end-element ::int start)
+             (end-index ::int 0))
+        (path:push! start)
+        (cond
+         ((is start = stop)
+          (let ((base ::int 0)
+                (space ::Space (spaces (quotient start 2))))
+            (for i::int from: 0 below: empty-line
+                 (increase! base by: (space:index-positions
+                                      (space:fragments i))))
+            (path:set-top! start)
+            (path:push! (+ base (min (space:fragments empty-line)
+                                     (max 0 (quotient x space-width)))))
+            (return path x y)))
+         (else
+          (for i::int from: start to: stop by: 2
+               (let* ((space ::Space (spaces (quotient i 2)))
+                      (part ::int (if (and (is line > 0) (= i start))
+                                      (- (length space:fragments) 1)
+                                      0))
+                      (base ::int 0)
+                      (fragment ::int (space:fragments part))
+                      (fragment-width ::real (* fragment space-width)))
+                 (for j::int from: 0 below: part
+                      (increase! base by:
+                                 (space:index-positions (space:fragments j))))
+                 (when (is x < (+ left fragment-width))
+                   (path:set-top! i)
+                   (path:push! (+ base
+                                  (min fragment
+                                       (max 0 (quotient (- x left)
+                                                        space-width)))))
+                   (return path x y))
+                 (increase! left by: fragment-width)
+                 (set! end-element i)
+                 (set! end-index (+ base fragment))
+                 (when (is i < stop)
+                   (let ((tile ::Tile (tiles (quotient i 2))))
+                     (path:set-top! (+ i 1))
+                     (given (((is x < (+ left (tile:width))))
+                             (result x* y* (tile:cursor-under*
+                                            (- x left)
+                                            (min (- y top)
+                                                 (- (tile:height) 1))
+                                            path)))
                        (return result x* y*))
-                     (when (is tile-top <= inner-y
-                               < (+ tile-top (tile:height)))
-                       (set! owner index)
-                       (set! owner-left tile-left)
-                       (set! owner-width (tile:width))
-                       (set! owner-top tile-top)))
-                   (state:expand! (tile:width) (tile:height))
-                   (increase! index)))
-            (when (is state:top <= inner-y)
-              (set! line-end index))
-            (path:set-top! index)
-            (let ((last-space ::Space (last spaces)))
-              (given ((result x* y*
-                              (last-space:cursor-under*
-                               inner-x inner-y path state)))
-                (return result x* y*)))
-            (when (is owner > 0)
-              (path:set-top! owner)
-              (given ((result x* y*
-                              ((element-at owner):cursor-under*
-                               (max 0 (min (- inner-x owner-left)
-                                           (- owner-width
-                                              (painter:space-width))))
-                               (- inner-y owner-top)
-                               path)))
-                (return result x* y*)))
-            (path:set-top! line-end)
-            (path:climb-back-from! (element-at line-end))
-            (return path x y)))))))
+                     (increase! left by: (tile:width))
+                     (set! end-element (+ i 1))
+                     (set! end-index (tile:last-index))
+                     (maximize! row (tile:height))))))))
+        (path:set-top! end-element)
+        (path:push! end-index)
+        (return path x y))))
 
 #+END_SRC
 
-In case of ~Document~ we want to ~canonicalize!~ the
-resulting ~Cursor~:
+However, in order for that to work, we also need to augment
+~Comb~ rendering with line tracking information. In particular,
+we need to add two arrays to ~Comb~ that are going to keep track
+of subsequent lines: their heights and the indices of terminating
+spaces:
+
+#+BEGIN_SRC scheme :noweb-ref Comb--rendering :noweb no-export
+  (define-private line-heights ::(StackListOf real) (ArrayStack))
+  (define-private line-breaks ::(StackListOf int) (ArrayStack))
+  
+#+END_SRC
+
+We ought to clear these arrays before rendering:
+
+#+BEGIN_SRC scheme :noweb-ref Comb--before-rendering :noweb no-export
+  (line-heights:clear!)
+  (line-breaks:clear!)
+#+END_SRC
+
+Now, before rendering each space, we shall check whether it
+breaks line, and if it does, we need to update line
+information:
+
+#+BEGIN_SRC scheme :noweb-ref Comb--before-space-rendering :noweb no-export
+  (when (space:breaks-line?)
+    <<Comb-rendering--update-line-information>>)
+#+END_SRC
+
+where a ~Space~ ~breaks-line?~ if its ~fragments~ contain
+more than one element:
+
+#+BEGIN_SRC scheme :noweb-ref Space--remaining-methods :noweb no-export
+  (define (breaks-line?)::boolean
+    (is (fragments:size) > 1))
+
+#+END_SRC
+
+What it means to update line informatio during ~Comb~
+rendering, though? It means that we add the ~line-height~
+from ~LayoutState~ to the ~line-heights~ array, but also
+that we add the index of the space to the ~line-breaks~
+array. Moreover, for each additional empty line that the
+~space~ represents, we add ~min-line-heights~ to the
+~line-heights~ array, and the same index to the
+~line-breaks~ array:
+
+#+BEGIN_SRC scheme :noweb-ref Comb-rendering--update-line-information :noweb no-export
+  (line-heights:push! at:line-height)
+  (line-breaks:push! index)
+  (for i::int from: 1 below: (- (space:fragments:size) 1)
+       (line-heights:push! min-line-height)
+       (line-breaks:push! index))
+#+END_SRC
+
+We also want to do the same thing before rendering ~last-space~:
+
+#+BEGIN_SRC scheme :noweb-ref Comb--before-last-space-rendering :noweb no-export
+  <<Comb-rendering--update-line-information>>
+#+END_SRC
+
+
+In case of ~Document~'s implementation of ~cursor-under*~ we
+want to ~canonicalize!~ the resulting ~Cursor~:
 
 #+BEGIN_SRC scheme :noweb-ref Document--definition :noweb no-export
   (define (cursor-under* x::real y::real cursor::Cursor)
@@ -11285,7 +11377,7 @@ to be the standard among text editors):
               (probe-x ::real (min column
                                    (- (document:width)
                                       (painter:space-width))))
-              (here ::Cursor x0 ::real y0 ::real
+              (sticky ::Cursor x0 ::real y0 ::real
                     (document:cursor-under* probe-x screen-y
                                             (Cursor))))
         (let scan ((probe-y ::real (+ screen-y step)))
@@ -11296,7 +11388,12 @@ to be the standard among text editors):
                                    (document:cursor-under*
                                     probe-x probe-y cursor))
                             ((probe:final?))
-                            ((isnt probe equal? here)))
+                            ((isnt probe equal? sticky))
+                            ((if (is direction < 0)
+                                 (and (probe:precedes? sticky)
+                                      (probe:precedes? (this)))
+                                 (and (sticky:precedes? probe)
+                                      (self precedes? probe)))))
                       (assign! probe)
                       (set! sticky-column column)
                       #true)
@@ -11383,11 +11480,11 @@ and the ~ConsumeInput~ implementation (which may prove to be
 useful once we start developing extensions):
 
 #+BEGIN_SRC scheme :noweb-ref ConsumeInput--definition :noweb no-export
-    (define (tap! finger::byte #;at x::real y::real)::boolean #t)
-    (define (double-tap! finger::byte #;at x::real y::real)::boolean #t)
-    (define (press! finger::byte #;at x::real y::real)::boolean #t)
-    (define (second-press! finger::byte #;at x::real y::real)::boolean #t)
-    (define (long-press! finger::byte #;at x::real y::real)::boolean #t)
+  (define (tap! finger::byte #;at x::real y::real)::boolean #t)
+  (define (double-tap! finger::byte #;at x::real y::real)::boolean #t)
+  (define (press! finger::byte #;at x::real y::real)::boolean #t)
+  (define (second-press! finger::byte #;at x::real y::real)::boolean #t)
+  (define (long-press! finger::byte #;at x::real y::real)::boolean #t)
 #+END_SRC
 
 Moreover, the ~(input interaction)~ now depends on ~(input
@@ -12003,19 +12100,19 @@ to the ~y~ coordinate:
   (define (resize-anchor x::real y::real)
     ::(maybe ResizeAnchor)
     (given* (((is x >= (- (self width) (painter:border-width style)))))
-      (if (is (- y (painter:border-height style))
-              <= (* 0.5 (painter:min-line-height)))
-          (CombLineEnding 0)
-          (let ((layout ::LayoutState (LayoutState))
-                (last-space-index ::int (- (spaces:size) 1)))
-            (escape-with return
-              (for i::int from: 0 below: last-space-index
-                   (let ((space ::Space (spaces i)))
-                     (when (and (is (space:fragments:size) > 1)
-                                (is y <= layout:top))
-                       (return (CombLineEnding i)))))
-              (return
-               (CombLineEnding last-space-index)))))))
+      (let ((inner-y ::real (- y (painter:border-height style)))
+            (count ::int (line-heights:size))
+            (last-space-index ::int (- (spaces:size) 1)))
+        (escape-with return
+          (let seek ((line ::int 0)
+                     (top ::real 0))
+            (when (is line >= count)
+              (return (CombLineEnding last-space-index)))
+            (when (is inner-y < (+ top (line-heights line)))
+              (return (CombLineEnding
+                       (min last-space-index
+                            (quotient (line-breaks line) 2)))))
+            (seek (+ line 1) (+ top (line-heights line))))))))
 
   (define (resizing-edit cursor::Cursor)::Edit
     (ResizeComb cursor (clone-spaces)))
@@ -12148,8 +12245,8 @@ and vertical space.
                  (tile ::Tile (tiles i)))
              (space:advance-layout! layout)
              (layout:expand! (tile:width) (tile:height))))
-      (let ((last-space ::Space (last spaces)))
-        (last-space:advance-layout! layout))
+      (let ((space ::Space (last spaces)))
+        (space:advance-layout! layout))
       (let* ((inner-width ::real (max 0 (- width layout:left border)))
              (padding ::int (as int (quotient inner-width
                                               space-width))))
