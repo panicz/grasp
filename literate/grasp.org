@@ -9539,8 +9539,8 @@ of ~<<TextualSubclasses--rendering>>~ and
       BorderStyle:Atom)
 
     <<Atom--navigation>>
-
     <<Atom--editing>>
+    <<Atom--remaining-methods>>
 
     (Textual))
 
@@ -9559,6 +9559,7 @@ of ~<<TextualSubclasses--rendering>>~ and
       BorderStyle:Text)
 
     <<Text--editing>>
+    <<Text--remaining-methods>>
 
     (Textual))
 
@@ -9575,6 +9576,7 @@ of ~<<TextualSubclasses--rendering>>~ and
       BorderStyle:BlockComment)
 
     <<BlockComment--editing>>
+    <<BlockComment--remaining-methods>>
 
     (Textual))
 
@@ -9591,6 +9593,7 @@ of ~<<TextualSubclasses--rendering>>~ and
       BorderStyle:LineComment)
 
     <<LineComment--editing>>
+    <<LineComment--remaining-methods>>
 
     (Textual))
 
@@ -12229,18 +12232,48 @@ the ~(document model)~ module.
 
 ***** Moving elements around
 
-In addition to resizing elements, we also want to be able to
+In addition to resizing tiles, we also want to be able to
 copy and rearrange them by simply picking them up and
-dragging them. Since it makes little sense to resize, say,
-atoms, pressing them anywhere should extract them from the
-document 
-
+dragging them:
 
 #+BEGIN_SRC scheme :noweb-ref GRASP-Editor--drag-from-dispatch :noweb no-export
-  #;((given ((target ::Movable)
-             ((target:can-be-moved-from? x0 y0)))
-     (Resize target cursor
-             (target:width) (target:height) anchor)))
+  ((given ((target ::Tile)
+  	 ((target:can-be-moved-from? x0 y0)))
+     (let ((extract ::Edit ...))
+       (documen:record! (extract:perform! document))
+       (Move target cursor x0 y0))))
+#+END_SRC
+
+Of course, this requires the ~can-be-moved-from?~ method
+to be available in every ~Tile~:
+
+#+BEGIN_SRC scheme :noweb-ref Tile--remaining-methods :noweb no-export
+  (can-be-moved-from? x::real y::real)::boolean
+#+END_SRC
+
+In case of ~Textual~ tiles, we want them to be movable from
+the left or upper part of their frame:
+
+#+BEGIN_SRC scheme :noweb-ref Tile--remaining-methods :noweb no-export
+  (define (can-be-moved-from? x::real y::real)::boolean
+    (let ((style ::BorderStyle (self border-style)))
+      (or (is x < (painter:border-width style)
+  	    (is y < (painter:border-height style))))))
+
+#+END_SRC
+
+The only exception to this are instances of ~Atom~, which
+can be moved from any point except the frame:
+
+#+BEGIN_SRC scheme :noweb-ref Atom--remaining-methods :noweb no-export
+  (define (can-be-moved-from? x::real y::real)::boolean
+    (let* ((style ::BorderStyle (self border-style))
+  	 (border-width ::real (painter:border-width style))
+  	 (border-height ::real (painter:border-height style)))
+      (or (is border-width <= x < (- (self width)
+  				   border-width))
+  	(is border-height <= y < (- (self height)
+  				    border-height)))))
 #+END_SRC
 
 
