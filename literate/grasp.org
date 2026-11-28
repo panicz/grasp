@@ -35,6 +35,7 @@
 #+LATEX_HEADER: \newunicodechar{⸾}{\makebox[\fontcharwd\font`0][c]{\ensuremath{\wr}}}
 #+LATEX_HEADER: \newunicodechar{❝}{\makebox[\fontcharwd\font`0][c]{\ding{125}}}
 #+LATEX_HEADER: \newunicodechar{❞}{\makebox[\fontcharwd\font`0][c]{\ding{126}}}
+#+LATEX_HEADER: \hypersetup{hidelinks}
 
 GRASP is an extensible structural code editor for languages
 that are based on s-expressions.
@@ -85,6 +86,9 @@ extensions. (Currently it only describes document
 representation and keyboard editing)
 
 ** About this document
+:PROPERTIES:
+:UNNUMBERED: t
+:END:
 
 This document is a literate program written in [[https://www.gnu.org/software/emacs/][Emacs]]
 [[https://orgmode.org/][org-mode]]. It contains snippets that are assembled to produce
@@ -8308,6 +8312,33 @@ the canonical versions:
       (unless (canonical-in? document)
         (loop))))
 
+  (define (target)::Element
+    (target-in (current-document)))
+
+  (define (target/at limit ::int)::Element
+    (target-in/at (current-document) limit))
+
+  (define (valid?)::boolean
+    (valid-in? (current-document)))
+
+  (define (final?)::boolean
+    (final-in? (current-document)))
+
+  (define (primitive-advance!)::void
+    (primitive-advance-in! (current-document)))
+
+  (define (primitive-retreat!)::void
+    (primitive-retreat-in! (current-document)))
+
+  (define (advance!)::void
+    (advance-in! (current-document)))
+
+  (define (retreat!)::void
+    (retreat-in! (current-document)))
+
+  (define (canonicalize!)::void
+    (canonicalize-in! (current-document)))
+
 #+END_SRC
 
 Lastly, equipped with cursor movement, we can define a
@@ -8853,7 +8884,7 @@ keys (for moving the cursor left and right), and to the
 **** Putting it all together
 
 #+HEADER: :shebang "#!/bin/sh" :mkdirp yes :noweb no-export
-#+BEGIN_SRC scheme :tangle test/interactive/cursor-navigation.scm
+#+BEGIN_SRC scheme :tangle test/interactive/cursor-navigation.scm :noweb-scope ***
   #| -*- scheme -*-
   exec java -cp "$(dirname "$0")/../../../libs/kawa.jar"\
   :"$(dirname "$0")/../../../libs/lanterna-3.2.0-SNAPSHOT.jar"\
@@ -9825,42 +9856,6 @@ Of course, in order for it to work, we need ~Cursor~
 to implement the ~assign!~ method:
 
 #+BEGIN_SRC scheme :noweb-ref Cursor--operations :noweb no-export
-  ;; Each of the operations above has to be told which document the
-  ;; cursor is to be interpreted against, and the answer is nearly
-  ;; always the current one.  They are therefore internal to this
-  ;; package, and what the rest of the program uses are these public
-  ;; counterparts, which take no document and read the parameter:
-
-  (define (target)::Element
-    (target-in (current-document)))
-
-  (define (target/at limit ::int)::Element
-    (target-in/at (current-document) limit))
-
-  (define (valid?)::boolean
-    (valid-in? (current-document)))
-
-  (define (final?)::boolean
-    (final-in? (current-document)))
-
-  (define (primitive-advance!)::void
-    (primitive-advance-in! (current-document)))
-
-  (define (primitive-retreat!)::void
-    (primitive-retreat-in! (current-document)))
-
-  (define (advance!)::void
-    (advance-in! (current-document)))
-
-  (define (retreat!)::void
-    (retreat-in! (current-document)))
-
-  (define (canonicalize!)::void
-    (canonicalize-in! (current-document)))
-
-  (define (unnest-right!)::void
-    (unnest-right-in! (current-document)))
-
   (define (assign! another ::Cursor)::void
     (unless (eq? (this) another)
       (self clear!)
@@ -10015,6 +10010,10 @@ wrap the entire expression inside ~ExpressionComment~:
             (top ::int (self pop!)))
       (self push! 0)))
 
+  (define (unnest-right!)::void
+    (unnest-right-in! (current-document)))
+  
+  
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref Edit--operations :noweb no-export
@@ -10853,6 +10852,10 @@ interface, as well as the ~Application~ interface whose
 glimpse we've already seen. Currently our input devices are
 limited to keyboard, but this will change soon.
 
+We also introduce the notion of ~Pane~ for something that is
+~Interactive~ and has a ~render!~ method. ~Application~ is
+one example of this, but we will see some others soon.
+
 #+BEGIN_SRC scheme :tangle input/interaction.scm :noweb no-export
   <<header>>
   (module-name (input interaction))
@@ -10865,10 +10868,12 @@ limited to keyboard, but this will change soon.
      <<interaction-capabilities>>
      ))
 
-  (define-interface Application
-    (Interactive
-     <<application-capabilities>>)
+  (define-interface Pane (Interactive)
     (render!)::void)
+
+  (define-interface Application
+    (Pane
+     <<application-capabilities>>))
 
 #+END_SRC
 
@@ -11925,6 +11930,7 @@ movement, and terminating it on pointer release:
     (given ((drag ::Drag (with-editor-context
                           (drag-from x y))))
       (set! (dragging finger) drag)
+      <<whatever-else-pressing-a-pointer-should-do>>
       #t))
 
   (define (move! finger::byte x::real y::real dx::real dy::real)::boolean
@@ -11939,6 +11945,7 @@ movement, and terminating it on pointer release:
                             (drag:drop! x y vx vy))))
         (document:history:record! undo))
       (unset! (dragging finger))
+      <<whatever-else-pressing-a-pointer-should-do>>
       #t))
 
   <<GRASP-Editor--drag-from-definition>>
@@ -11965,7 +11972,7 @@ scaffolding:
       (cond
        <<GRASP-Editor--drag-from-dispatch>>
        (else
-        #false))))
+        #!null))))
 
 #+END_SRC
 
@@ -12238,27 +12245,36 @@ dragging them:
 
 #+BEGIN_SRC scheme :noweb-ref GRASP-Editor--drag-from-dispatch :noweb no-export
   ((given ((target ::Tile)
-  	 ((target:can-be-moved-from? x0 y0)))
-     (let ((extract ::Edit ...))
-       (documen:record! (extract:perform! document))
-       (Move target cursor x0 y0))))
+           ((target:can-be-dragged-from? x0 y0)))
+     (let ((extract ::Edit (RemoveSlice (Comb (copy target))
+                                        (copy cursor))))
+       (document:history:record! (extract:perform! document))
+       <<DraggingTile>>)))
 #+END_SRC
 
 Of course, this requires the ~can-be-moved-from?~ method
 to be available in every ~Tile~:
 
 #+BEGIN_SRC scheme :noweb-ref Tile--remaining-methods :noweb no-export
-  (can-be-moved-from? x::real y::real)::boolean
+  (can-be-dragged-from? x::real y::real)::boolean
 #+END_SRC
 
-In case of ~Textual~ tiles, we want them to be movable from
-the left or upper part of their frame:
 
-#+BEGIN_SRC scheme :noweb-ref Tile--remaining-methods :noweb no-export
-  (define (can-be-moved-from? x::real y::real)::boolean
+Both ~Textual~ tiles and ~Comb~instances, should be movable
+from the left or upper part of their frame:
+
+#+BEGIN_SRC scheme :noweb-ref Comb--remaining-methods :noweb no-export
+  (define (can-be-dragged-from? x::real y::real)::boolean
+      (or (is x < (painter:border-width style))
+          (is y < (painter:border-height style))))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref Textual--remaining-methods :noweb no-export
+  (define (can-be-dragged-from? x::real y::real)::boolean
     (let ((style ::BorderStyle (self border-style)))
-      (or (is x < (painter:border-width style)
-  	    (is y < (painter:border-height style))))))
+      (or (is x < (painter:border-width style))
+          (is y < (painter:border-height style)))))
 
 #+END_SRC
 
@@ -12266,14 +12282,29 @@ The only exception to this are instances of ~Atom~, which
 can be moved from any point except the frame:
 
 #+BEGIN_SRC scheme :noweb-ref Atom--remaining-methods :noweb no-export
-  (define (can-be-moved-from? x::real y::real)::boolean
+  (define (can-be-dragged-from? x::real y::real)::boolean
     (let* ((style ::BorderStyle (self border-style))
-  	 (border-width ::real (painter:border-width style))
-  	 (border-height ::real (painter:border-height style)))
-      (or (is border-width <= x < (- (self width)
-  				   border-width))
-  	(is border-height <= y < (- (self height)
-  				    border-height)))))
+           (border-width ::real (painter:border-width style))
+           (border-height ::real (painter:border-height style)))
+      (and (is border-width <= x < (- (self width)
+                                      border-width))
+           (is border-height <= y < (- (self height)
+                                       border-height)))))
+#+END_SRC
+
+One thing that is left to explain is what it means to be
+~DraggingTile~. And as the ~drag-from~ method requires,
+it should return an object that implements the ~Drag~
+interface. But this alone is insufficient.
+
+The thing is, that we want to be able to render the dragged
+expression above the content of the document.
+
+We already introduced the notion of ~Pane~ to our ontology,
+as something ~Interactive~ with a ~render!~ method. 
+
+#+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export
+  #!null
 #+END_SRC
 
 
