@@ -10950,12 +10950,22 @@ where ~GRASP-Editor~ implements at least ~key-typed!~ and
 #+BEGIN_SRC scheme :noweb-ref GRASP-Editor--definition :noweb no-export
   <<GRASP-Editor--keyboard-editing>>
 
+  <<GRASP-Editor--key-typed!>>
+
+  <<GRASP-Editor--render!>>
+  
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--key-typed! :noweb no-export
   (define (key-typed! key-code::KeyCode)::boolean
       (with-editor-context
        (given ((action ::Edit (key-press-action key-code)))
          (truly
           <<GRASP-key-typed>>))))
 
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--render! :noweb no-export
     (define (render!)::void
       (with-editor-context
        (document:render! (Cursor))))
@@ -11926,13 +11936,6 @@ movement, and terminating it on pointer release:
   (define dragging ::(maps byte to: Drag)
     (mapping (finger::byte)::Drag #!null))
 
-  (define (press! finger::byte x::real y::real)::boolean
-    (given ((drag ::Drag (with-editor-context
-                          (drag-from x y))))
-      (set! (dragging finger) drag)
-      <<whatever-else-pressing-a-pointer-should-do>>
-      #t))
-
   (define (move! finger::byte x::real y::real dx::real dy::real)::boolean
     (given ((drag ::Drag (dragging finger)))
       (with-editor-context
@@ -11945,10 +11948,21 @@ movement, and terminating it on pointer release:
                             (drag:drop! x y vx vy))))
         (document:history:record! undo))
       (unset! (dragging finger))
-      <<whatever-else-pressing-a-pointer-should-do>>
+      <<whatever-else-releasing-a-pointer-should-do>>
       #t))
 
+  <<GRASP-Editor--press!>>
+
   <<GRASP-Editor--drag-from-definition>>
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--press! :noweb no-export
+  (define (press! finger::byte x::real y::real)::boolean
+    (given ((drag ::Drag (with-editor-context
+                          (drag-from x y))))
+      (set! (dragging finger) drag)
+      #t))
 
 #+END_SRC
 
@@ -12301,10 +12315,97 @@ The thing is, that we want to be able to render the dragged
 expression above the content of the document.
 
 We already introduced the notion of ~Pane~ to our ontology,
-as something ~Interactive~ with a ~render!~ method. 
+as something ~Interactive~ with a ~render!~ method.
+
+Now we need to modify the design of ~GRASP-Editor~ to
+include the idea of /layers/, where a layer in the front is
+rendered after a layer in the back, but a layer in the front
+attempts to handle an input event before the one in the back
+does so.
+
+#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--definition :noweb no-export
+  (define layers ::(StackListOf Pane) (ArrayStack))
+#+END_SRC
+
+It is of course purely conventional whether we choose the
+index 0 of layers to be the front or the back, but given
+that the last index is the top of our ~ArrayStack~,
+rendering should be performed in the ascendimg index order,
+and event handling -- in the descending index order.
+
+#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--key-typed! :noweb-override yes :noweb no-export
+  (define (key-typed! key-code::KeyCode)::boolean
+    (with-editor-context    
+     (escape-with return
+       (for layer::Pane in/reverse: layers
+         (when (layer:key-typed! key-code)
+  	 (return #true)))
+       (given ((action ::Edit (key-press-action key-code)))
+         (truly
+  	<<GRASP-key-typed>>)))))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--render! :noweb-override yes :noweb no-export
+  (define (render!)::void
+    (with-editor-context
+     (document:render! (Cursor))
+     (for layer::Pane in: layers
+       (layer:render!))))
+
+#+END_SRC
+
+We also need to account for ~layers~ in the ~press!~ method.
+Additionally, when the ~Drag~ returned by the ~drag-from~
+method is a ~Pane~, we're going to add it to ~layers~:
+
+#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--press! :noweb-override yes :noweb no-export
+  (define (press! finger::byte x::real y::real)::boolean
+    (with-editor-context    
+     (escape-with return
+       (for layer::Pane in/reverse: layers
+         (when (layer:press! finge x y)
+  	 (return #true)))
+       (given ((drag ::Drag (with-editor-context
+                             (drag-from x y))))
+         (set! (dragging finger) drag)
+         (given ((drag ::Pane))
+  	 (layers:add drag))
+         #t))))
+
+#+END_SRC
+
+We will also remove it in the ~release!~ method:
+
+#+BEGIN_SRC scheme :noweb-ref whatever-else-releasing-a-pointer-should-do :noweb no-export
+  (given ((drag ::Pane))
+    (layers:remove drag))
+#+END_SRC
+
+#+BEGIN_SRC scheme :tangle document/editor.scm :noweb no-export
+  (define-object (Move target ::Comb x0 ::real y0 ::real)::Drag::Pane
+    (define (render!)::void
+      (painter:with-translation x0 y0
+        (lambda ()
+  	(target:render! (Cursor)))))
+    
+    (define (move! x::real y::real dx::real dy::real)::void
+      (increase! x0 by: dx)
+      (increase! y0 by: dy))
+
+    (define (drop! x::real y::real vx::real vy::real)::(maybe Edit)
+      (let* ((document ::Document (current-document))
+  	   (cursor ::Cursor (document:cursor-under* x y)))
+        (InsertSlice target cursor)))
+
+    (IgnoreInput))
+    
+#+END_SRC
+
+So now we can easily explain what ~DraggingTile~ is about:
 
 #+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export
-  #!null
+  (Move (Comb target) x0 y0)
 #+END_SRC
 
 
