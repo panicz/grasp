@@ -6489,9 +6489,9 @@ everything, we can provide a /partial implementation/.
     (fragments:add (as int 0)))
 
   (define (merge-with! space::Space)::void
-    (increase! (last fragments) by: (space:fragments 0) as: int)
+    (increase! (last fragments) by: (max 0 (space:fragments 0)) as: int)
     (for i::int from: 1 below: (length space:fragments)
-         (fragments:add (as int (space:fragments i)))))
+         (fragments:add (as int (max 0 (space:fragments i))))))
 
   (define (split-at! index::int)::Space
     (escape-with return
@@ -11193,7 +11193,7 @@ need to check every element inside.
         1
         (line-breaks (- line 1))))
 
-  (define-private (cursor-under- x ::real y ::real path ::Cursor)
+  (define-protected (cursor-under- x ::real y ::real path ::Cursor)
     ::(maybe (Values Cursor real real))
     (let-values (((line ::int top ::real) (line+top y)))
       (let ((start ::int (line-beginning line))
@@ -11309,17 +11309,27 @@ We also want to do the same thing before rendering ~last-space~:
   <<Comb-rendering--update-line-information>>
 #+END_SRC
 
+In case of ~Document~, we avoid clipping coordinates to
+width and height:
+
+#+BEGIN_SRC scheme :noweb-ref Document--definition
+  (define (cursor-under* x::real y::real cursor::Cursor)
+    ::(maybe (Values Cursor real real))
+    (super cursor-under- x y cursor))
+
+#+END_SRC
+
 For convenience, we also define a simplified variant of
 ~cursor-under*~ inside ~Document~, that passes a fresh
 ~Cursor~ and a fresh ~LayoutState~ as the two last arguments
 to the full variant (it also performs ~canonicalize!~ on the
-result:
+result):
 
 #+BEGIN_SRC scheme :noweb-ref Document--definition
   (define (cursor-under* x::real y::real)
     ::(maybe (Values Cursor real real))
     (given* ((cursor ::Cursor x* ::real y* ::real
-                     (super cursor-under* x y (Cursor))))
+                     (self cursor-under* x y (Cursor))))
       (cursor:canonicalize!)
       (values cursor x* y*)))
 #+END_SRC
@@ -12382,8 +12392,58 @@ We will also remove it in the ~release!~ method:
     (layers:remove drag))
 #+END_SRC
 
+If we're going to drop a ~Tile~ on another ~Tile~, it needs
+to be able to decide whether it is capable of accepting it:
+
+#+BEGIN_SRC scheme :noweb-ref Tile--remaining-methods :noweb no-export
+  (accept another::Tile cursor::Cursor)::(maybe Edit)
+#+END_SRC
+
+In case of ~Comb~, it can ~accept~ another ~Comb~ and append its content
+to its front or back (and not accept anything else):
+
+#+BEGIN_SRC scheme :noweb-ref Comb--remaining-methods :noweb no-export
+  (define (accept another::Tile cursor::Cursor)::(maybe Edit)
+    (given* ((another ::Comb)
+             (document ::Document (current-document))
+             (operation ::Edit (InsertSlice another cursor)))
+      (if (= (cursor:top) 0)
+          (cursor:advance!)
+          (cursor:retreat!))
+      (operation:perform! document)))
+
+#+END_SRC
+
+and that ~Textual~ elements generally accept other textual
+elements and append their content:
+
+#+BEGIN_SRC scheme :noweb-ref Textual--remaining-methods :noweb no-export
+  (define (accept another::Tile cursor::Cursor)::(maybe Edit)
+    (given* ((another ::Textual)
+             (document ::Document (current-document))
+             (operation ::Edit (AppendCharacters
+                                another:builder
+                                cursor)))
+      (operation:perform! document)))
+
+#+END_SRC
+
+The only exception is the case of atoms, which do not accept anything:
+
+#+BEGIN_SRC scheme :noweb-ref Atom--remaining-methods :noweb no-export
+  (define (accept another::Tile cursor::Cursor)::(maybe Edit)
+    #!null)
+
+#+END_SRC
+
+Now, the most involved part of ~Move~ is its ~drop!~ method,
+which needs to consider whether the target is a ~Space~
+(where we simply insert the element) or a ~Tile~ that can
+~accept~ the dragged one -- and otherwise, if we can't put
+the element anywhere, we put the element back.
+
 #+BEGIN_SRC scheme :tangle document/editor.scm :noweb no-export
-  (define-object (Move target ::Tile x0 ::real y0 ::real undo ::Edit)::Drag::Pane
+  (define-object (Move target ::Tile x0 ::real y0 ::real unextract ::Edit)::Drag::Pane
     (define (render!)::void
       (painter:with-translation x0 y0
         (lambda ()
@@ -12394,16 +12454,26 @@ We will also remove it in the ~release!~ method:
       (increase! y0 by: dy))
 
     (define (drop! x::real y::real vx::real vy::real)::(maybe Edit)
-      (given ((document ::Document (current-document))
-              (cursor ::Cursor _ _ (document:cursor-under* x y (Cursor)))
-              (slice-insertion ::Edit (InsertSlice (Comb target) cursor)))
-        (EditSequence `(,(slice-insertion:perform! document) ,undo))))
+      (given* ((document ::Document (current-document))
+               (cursor ::Cursor _ _ (document:cursor-under* x y (Cursor)))
+               (host ::Element (cursor:target)))
+        (match host
+          (space::Space
+           (let ((slice-insertion ::Edit (InsertSlice (Comb target) cursor)))
+             (EditSequence `(,(slice-insertion:perform! document) ,unextract))))
+          (tile::Tile
+           (match (tile:accept target cursor)
+             (unaccept::Edit
+              (EditSequence `(,unaccept ,unextract)))
+             (#!null
+              (unextract:perform! document)
+              #!null))))))
 
     (IgnoreInput))
 
 #+END_SRC
 
-So now we can easily explain what ~DraggingTile~ is about:
+Finally we can easily explain what ~DraggingTile~ is about:
 
 #+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export
   (Move target (- x x0) (- y y0) undo)
