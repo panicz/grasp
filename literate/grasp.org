@@ -6264,17 +6264,17 @@ very nearly all of it.
   (define-object (Cursor)::Iterable::Cloneable
     (define-protected indices ::ArrayStack (ArrayStack))
 
-    (define-internal (push! index)::void
+    (define-internal (push! index ::int)::void
       <<Cursor-modified!>>
       (indices:push! index))
 
-    (define-internal (pop!)::Object
+    (define-internal (pop!)::int
       <<Cursor-modified!>>
-      (indices:pop!))
+      (as int (indices:pop!)))
 
-    (delegate-internal (top)::Object indices)
+    (delegate-internal (top)::int indices)
 
-    (define-internal (set-top! index)::void
+    (define-internal (set-top! index::int)::void
       <<Cursor-modified!>>
       (indices:set-top! index))
 
@@ -6292,7 +6292,7 @@ very nearly all of it.
     (define (get i ::int)::int
       (indices:get i))
 
-    (define-internal (with index action::(maps () to: ,a))::,a
+    (define-internal (with index::int action::(maps () to: ,a))::,a
       (indices:with index action))
 
     (define (iterator)::Iterator
@@ -6300,7 +6300,7 @@ very nearly all of it.
 
     (define (clone)::Cursor
       (let ((copied ::Cursor (Cursor)))
-        (for index in: indices
+        (for index::int in: indices
           (copied:push! index))
         copied))
 
@@ -10085,9 +10085,19 @@ in particular for ~Space~:
             (else
              #!null)))))))
 
+  (define-static (ostensibly-equal-fragments? a::int b::int)::boolean
+    (or (= a b)
+        (and (is a <= 0)
+             (is b <= 0))))
+
   (define (congruent-with? another::Element)::boolean
-    (given ((another ::Space))
-      (fragments:equals another:fragments)))
+    (given ((another ::Space)
+            ((= (fragments:size) (another:fragments:size))))
+      (escape-with return
+        (for i::int from: 0 below: (fragments:size)
+             (ostensibly-equal-fragments?
+              (fragments i)
+              (another:fragments i))))))
 
 #+END_SRC
 
@@ -11299,29 +11309,19 @@ We also want to do the same thing before rendering ~last-space~:
   <<Comb-rendering--update-line-information>>
 #+END_SRC
 
-
-In case of ~Document~'s implementation of ~cursor-under*~ we
-want to ~canonicalize!~ the resulting ~Cursor~:
-
-#+BEGIN_SRC scheme :noweb-ref Document--definition :noweb no-export
-  (define (cursor-under* x::real y::real cursor::Cursor)
-    ::(maybe (Values Cursor real real))
-    (given* ((cursor ::Cursor x* ::real y* ::real
-                     (super cursor-under* x y cursor)))
-      (cursor:canonicalize!)
-      (values cursor x* y*)))
-#+END_SRC
-
-
 For convenience, we also define a simplified variant of
 ~cursor-under*~ inside ~Document~, that passes a fresh
 ~Cursor~ and a fresh ~LayoutState~ as the two last arguments
-to the full variant:
+to the full variant (it also performs ~canonicalize!~ on the
+result:
 
 #+BEGIN_SRC scheme :noweb-ref Document--definition
   (define (cursor-under* x::real y::real)
     ::(maybe (Values Cursor real real))
-    (self cursor-under* x y (Cursor)))
+    (given* ((cursor ::Cursor x* ::real y* ::real
+                     (super cursor-under* x y (Cursor))))
+      (cursor:canonicalize!)
+      (values cursor x* y*)))
 #+END_SRC
 
 **** Vertical cursor movement
@@ -11977,7 +11977,7 @@ scaffolding:
 #+BEGIN_SRC scheme :noweb-ref GRASP-Editor--drag-from-definition :noweb no-export
   (define-private (drag-from x::real y::real)::(maybe Drag)
     (given* ((cursor ::Cursor x0 ::real y0 ::real
-                     (document:cursor-under* x y))
+                     (document:cursor-under* x y (Cursor)))
              ((is (cursor:size) >= 2))
              (tip ::int (cursor:top))
              (top ::int (cursor:get -2))
@@ -12260,9 +12260,9 @@ dragging them:
 #+BEGIN_SRC scheme :noweb-ref GRASP-Editor--drag-from-dispatch :noweb no-export
   ((given ((target ::Tile)
            ((target:can-be-dragged-from? x0 y0)))
-     (let ((extract ::Edit (RemoveSlice (Comb (copy target))
-                                        (copy cursor))))
-       (document:history:record! (extract:perform! document))
+     (let* ((extraction ::Edit (RemoveSlice (Comb (copy target))
+                                            (copy cursor)))
+            (undo ::Edit (extraction:perform! document)))
        <<DraggingTile>>)))
 #+END_SRC
 
@@ -12383,7 +12383,7 @@ We will also remove it in the ~release!~ method:
 #+END_SRC
 
 #+BEGIN_SRC scheme :tangle document/editor.scm :noweb no-export
-  (define-object (Move target ::Tile x0 ::real y0 ::real)::Drag::Pane
+  (define-object (Move target ::Tile x0 ::real y0 ::real undo ::Edit)::Drag::Pane
     (define (render!)::void
       (painter:with-translation x0 y0
         (lambda ()
@@ -12395,9 +12395,9 @@ We will also remove it in the ~release!~ method:
 
     (define (drop! x::real y::real vx::real vy::real)::(maybe Edit)
       (given ((document ::Document (current-document))
-              (cursor ::Cursor _ _ (document:cursor-under* x y))
+              (cursor ::Cursor _ _ (document:cursor-under* x y (Cursor)))
               (slice-insertion ::Edit (InsertSlice (Comb target) cursor)))
-        (slice-insertion:perform! document)))
+        (EditSequence `(,(slice-insertion:perform! document) ,undo))))
 
     (IgnoreInput))
 
@@ -12406,7 +12406,7 @@ We will also remove it in the ~release!~ method:
 So now we can easily explain what ~DraggingTile~ is about:
 
 #+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export
-  (Move target (- x x0) (- y y0))
+  (Move target (- x x0) (- y y0) undo)
 #+END_SRC
 
 
