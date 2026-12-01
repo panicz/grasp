@@ -12527,16 +12527,30 @@ the element anywhere, we put the element back.
                     (index offset (space:fragment-index+offset
                                    (cursor:top))))
               (cond
-               ;; dropping LineComment should add a newline
-               ;; (if there isn't one yet)
-               ((and (is target instance? LineComment)
-                     (is (- (space:fragments:size) index) < 2))
-                (let* ((break ::Edit
-                              (parameterize ((current-cursor cursor))
-                                (space:insert-character #\newline)))
-                       (unbreak ::Edit (break:perform! document)))
-                  (Edits (slice-insertion:perform! document)
-                         unbreak unextract)))
+               ;; dropping LineComment should add a newline (if there
+               ;; isn't one yet). In either case, we want to clear the
+               ;; space fragment after LineComment
+               ((is target instance? LineComment)
+                (let* ((unbreak ::(sequence-of Edit)
+                                (if (is (- (space:fragments:size) index) < 2)
+                                    (let ((break ::Edit
+                                                 (parameterize ((current-cursor cursor))
+                                                   (space:insert-character #\newline))))
+                                      `(,(break:perform! document)))
+                                    '()))
+                       (removal ::Edit (slice-insertion:perform! document))
+                       (next ::Space (parent:element-at (+ top 2)))
+                       (s ::int (max 0 (next:fragments 0)))
+                       (erasure ::Edit (GrowSpace
+                                        (- s)
+                                        (let ((c ::Cursor (copy cursor)))
+                                          (c:pop!)
+                                          (c:pop!)
+                                          (c:push! (+ top 2))
+                                          (c:push! 0)
+                                          c)))
+                       (respace ::Edit (erasure:perform! document)))
+                  (EditSequence `(,respace ,removal ,@unbreak ,unextract))))
                ;; dropping after a line comment should move the tile to
                ;; another line (possibly creating it, if it doesn't
                ;; exist)
