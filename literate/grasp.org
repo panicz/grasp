@@ -5070,7 +5070,7 @@ CanRenderBoxes
 We are going to support a number of styles for a few
 different types of borders.
 
-#+BEGIN_SRC scheme :tangle no :noweb-ref painter-subinterfaces :noweb no-export
+#+BEGIN_SRC scheme :tangle no :noweb-ref BorderStyle--definition :noweb no-export
   (define-enum BorderStyle
     (None
      Atom
@@ -5080,10 +5080,20 @@ different types of borders.
      Unquote
      UnquoteSplicing
      List
+     Syntax
+     Quasisyntax
+     Unsyntax
+     UnsyntaxSplicing
+     Curly
      Text
      BlockComment
      LineComment
      ))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :tangle no :noweb-ref painter-subinterfaces :noweb no-export
+  <<BorderStyle--definition>>
 
   (define-enum SideSelected
     (Left Right None))
@@ -5255,12 +5265,12 @@ by its descendant classes.
       "┊ "                 " ┊"
       "╰ "        ""       " ╯")
      (BorderCharacters
-      "┎ "    ""     " ┒"
+      "┏ "    ""     " ┓"
       "┃ "           " ┃"
       "┃ " #|Quote|# " ┃"
       "┇ "           " ┇"
       "┋ "           " ┋"
-      "┖ "    ""     " ┚")
+      "┗ "    ""     " ┛")
      (BorderCharacters
       "╓ "       ""       " ╖"
       "║ "                " ║"
@@ -5283,12 +5293,47 @@ by its descendant classes.
       " ┊ "                     " ┊ "
       " └ "         ""          " ┘ ")
      (BorderCharacters
-      "┏ "    ""    " ┓"
-      "┃ "          " ┃"
-      "┃ " #|List|# " ┃"
-      "┇ "          " ┇"
-      "┋ "          " ┋"
-      "┗ "    ""    " ┛")
+      "⎡ "    ""    " ⎤"
+      "⎢ "          " ⎥"
+      "⎢ " #|List|# " ⎥"
+      "⎢ "          " ⎥"
+      "⎢ "          " ⎥"
+      "⎣ "    ""    " ⎦")
+     (BorderCharacters
+      "┏"    "━"     "┓"
+      " "            " "
+      " " #|Syntax|# " "
+      " "            " "
+      " "            " "
+      "┗"    "━"     "┛")
+     (BorderCharacters
+      "╒"       "═"       "╕"
+      " "                 " "
+      " " #|Quasisyntax|# " "
+      " "                 " "
+      " "                 " "
+      "╘"       "═"       "╛")
+     (BorderCharacters
+      "┌"      ""      "┐"
+      " "              " "
+      " " #|Unsyntax|# " "
+      " "              " "
+      " "              " "
+      "└"      ""      "┘")
+     (BorderCharacters
+      " ┌"          ""          "┐ "
+      "  "                      "  "
+      "┄┤" #|UnsyntaxSplicing|# "├┄"
+      "  "                      "  "
+      "  "                      "  "
+      " └"          ""          "┘ ")
+     (BorderCharacters
+      "⎧ "     ""    " ⎫"
+      "⎪ "           " ⎪"
+      "⎨ " #|Curly|# " ⎬"
+      "⎪ "           " ⎪"
+      "⎪ "           " ⎪"
+      "⎩ "     ""    " ⎭")   
      (BorderCharacters
       "❝"   "┈"    "•"
       "┊"          "┊"
@@ -5311,6 +5356,7 @@ by its descendant classes.
       "⸾"                 " "
       "⸾"       ""        " ")
      ))
+
 
   (define-protected (put! c ::char left ::int top ::int)::void
     #!abstract)
@@ -5401,12 +5447,12 @@ by its descendant classes.
     ::void
     (for i ::int from: 0 below: border:width
          (put! (border:leftTop i) i 0))
-    (for line ::int from: 1 below: (- height 2)
+    (for line ::int from: 1 below: (- height 1)
          (for i ::int from: 0 below: border:width
               (put! (border:leftLine i) i line)))
     (when (is height > 2)
       (for i ::int from: 0 below: border:width
-           (put! (border:leftMiddle i) i (- height 2))))
+           (put! (border:leftMiddle i) i (quotient height 2))))
     (when (is height > 1)
       (for i ::int from: 0 below: border:width
            (put! (border:leftBottom i) i (- height 1))))
@@ -5419,12 +5465,12 @@ by its descendant classes.
     ::void
     (for i ::int from: 0 below: border:width
          (put! (border:rightTop i) i 0))
-    (for line ::int from: 1 below: (- height 2)
+    (for line ::int from: 1 below: (- height 1)
          (for i ::int from: 0 below: border:width
               (put! (border:rightLine i) i line)))
     (when (is height > 2)
       (for i ::int from: 0 below: border:width
-           (put! (border:rightMiddle i) i (- height 2))))
+           (put! (border:rightMiddle i) i (quotient height 2))))
     (when (is height > 1)
       (for i ::int from: 0 below: border:width
            (put! (border:rightBottom i) i (- height 1))))
@@ -5997,6 +6043,11 @@ elements that occupy a rectangular area of the screen.
       (set! view:spaces (spaces:subList lo (+ hi 1)))
       view))
 
+  (define-internal style ::BorderStyle BorderStyle:Parentheses)
+
+  (define-internal (setStyle target-style::BorderStyle)::void
+    (set! style target-style))
+  
 #+END_SRC
 
 ***** Testing the collection operations of ~Comb~
@@ -6086,6 +6137,8 @@ that is easiest to get wrong.
 
     (define (toString)::String
       content))
+
+  <<BorderStyle--definition>>
 
   (define-object (Comb)::Tile::Iterable
 
@@ -6378,8 +6431,6 @@ We're now equipped with everything needed to define the
 rendering function for ~Comb~ and its thereabouts.
 
 #+BEGIN_SRC scheme :tangle no :noweb-ref Comb--rendering :noweb no-export
-  (define style ::BorderStyle BorderStyle:Parentheses)
-
   (define (render! path ::Cursor)::void
     (let* ((border-width ::real (painter:border-width style))
            (index ::int 1)
@@ -7080,26 +7131,27 @@ to develop it in two steps:
           (result:add (read-char port))
           (loop))))))
 
-  (define* (read-list port ::InputPort := (current-input-port))::Comb
-    (let ((result ::Comb (Comb)))
-      (let next ()
-        (match (read-char port)
-          (,@eof-object? result)
-          (#\(
-           (result:add (read-list port))
-           (next))
-          (#\) result)
-          (#\space
-           (let ((last-space ::Space (last result:spaces)))
-             (last-space:widen! 1))
-           (next))
-          (#\newline
-           (let ((last-space ::Space (last result:spaces)))
-             (last-space:add 0))
-           (next))
-          (c
-           (result:add (read-atom-into (Atom c) port))
-           (next))))))
+  (define* (read-list from: port ::InputPort := (current-input-port)
+                      into: result ::Comb := (Comb))
+    ::Comb
+    (let next ()
+      (match (read-char port)
+        (,@eof-object? result)
+        (#\(
+         (result:add (read-list from: port))
+         (next))
+        (#\) result)
+        (#\space
+         (let ((last-space ::Space (last result:spaces)))
+           (last-space:widen! 1))
+         (next))
+        (#\newline
+         (let ((last-space ::Space (last result:spaces)))
+           (last-space:add 0))
+         (next))
+        (c
+         (result:add (read-atom-into (Atom c) port))
+         (next)))))
 
 #+END_SRC
 
@@ -7163,8 +7215,8 @@ We can now test the simplified parser on sample data:
 
   (e.g.
     (! 5) ===> 120)
-  " read-list)))
-     (set! document:style BorderStyle:None)
+  " (lambda (port)
+      (read-list from: port into: (Comb style: BorderStyle:None))))))
      (document:render! (Cursor))
      (display (painter:toString))
      (painter:toString)) ===> "
@@ -7179,8 +7231,8 @@ We can now test the simplified parser on sample data:
   (* n (! (- n 1)))))
   (e.g.
   (! 5) ===> 120)
-  " read-list)))
-     (set! document:style BorderStyle:None)
+  " (lambda (port)
+      (read-list from: port into: (Comb style: BorderStyle:None))))))
      (painter:clear!)
      (document:render! (Cursor))
      (display (painter:toString))
@@ -7270,11 +7322,16 @@ arguments if they are also instances of ~Comb~.
   (define (Comb* . elements)::Comb
     (let ((result ::Comb (Comb)))
       (for element in: elements
+        (given (((isnt element Space?))
+                ((not (result:tiles:isEmpty)))
+                (last-space ::Space (last result:spaces))
+                ((last-space:empty?)))
+          (last-space:widen! 1))
         (if (Comb? element)
             (result:append-comb! element)
             (result:add element)))
       result))
-  
+
 #+END_SRC
 
 The other argument contains a path to a given expression.
@@ -7338,38 +7395,46 @@ it supports more objects):
                  (#\" #|"|# (result:add (read-text
                                          from: port)))
                  (#\# (result:add (read-hash port path)))
-                 (#\' (result:add (enchanted
-                                   (Comb* (Atom "quote")
-                                          (read-list
-                                           from: port
-                                           at: path upto: 1))
-                                   path)))
-                 (#\` (result:add (enchanted
-                                   (Comb* (Atom "quasiquote")
-                                          (read-list
-                                           from: port
-                                           at: path upto: 1))
-                                   path)))
+                 (#\'
+                  (result:add
+                   (let ((c (read-char port)))
+                     (if (eqv? c #\() ;)
+                         (read-list from: port
+                                    at: path
+                                    into: (Comb style: BorderStyle:Quote))
+                         (read-atom into: (Atom #\' c)
+                                    from: port)))))
+                 (#\`
+                  (result:add
+                   (let ((c (read-char port)))
+                     (if (eqv? c #\() ;)
+                         (read-list from: port
+                                    at: path
+                                    into: (Comb style: BorderStyle:Quasiquote))
+                         (read-atom into: (Atom #\` c)
+                                    from: port)))))
                  (#\,
                   (match (peek-char port)
                     (#\@
                      (read-char port)
-                     (result:add (enchanted
-                                  (Comb*
-                                   (Atom "unquote-splicing")
-                                   (read-list
-                                    from: port
-                                    at: path
-                                    upto: 1))
-                                  path)))
+                     (result:add
+                      (let ((c (read-char port)))
+                        (if (eqv? c #\() ;)
+                            (read-list from: port
+                                       at: path
+                                       into:
+                                       (Comb style: BorderStyle:UnquoteSplicing))
+                            (read-atom into: (Atom #\, #\@ c)
+                                       from: port)))))
                     (_
-                     (result:add (enchanted
-                                  (Comb* (Atom "unquote")
-                                         (read-list
-                                          from: port
-                                          at: path
-                                          upto: 1))
-                                  path)))))
+                     (result:add
+                      (let ((c (read-char port)))
+                        (if (eqv? c #\() ;)
+                            (read-list from: port
+                                       at: path
+                                       into: (Comb style: BorderStyle:Unquote))
+                            (read-atom into: (Atom #\, c)
+                                       from: port)))))))
                  (#\;
                   (result:add (read-line-comment from: port))
                   (let ((next-space ::Space (last result:spaces)))
@@ -7391,31 +7456,56 @@ to make the above code shorter, and it looks like this:
   (define (read-hash port ::InputPort path ::Stack)
     ::Tile
     (match (read-char port)
-      ;;(#\; (ExpressionComment (read-list from: port at: path upto: 1)))
+      #;(#\; (ExpressionComment (read-list from: port
+                                         at: path upto: 1)))
       (#\| (read-block-comment from: port))
-      (#\' (enchanted
-            (Comb* (Atom "syntax")
-                   (read-list from: port at: path upto: 1))
-            path))
-      (#\` (enchanted
-            (Comb* (Atom "quasisyntax")
-                   (read-list from: port at: path upto: 1))
-            path))
+      (#\' (let ((c (read-char port)))
+             (if (eqv? c #\() ;)
+                 (read-list from: port
+                            at: path
+                            into: (Comb style: BorderStyle:Syntax))
+                 (read-atom into: (Atom #\# #\' c)
+                            from: port))))
+      (#\` (let ((c (read-char port)))
+             (if (eqv? c #\() ;)
+                 (read-list from: port
+                            at: path
+                            into: (Comb style: BorderStyle:Quasisyntax))
+                 (read-atom into: (Atom #\# #\` c)
+                            from: port))))
       (#\,
        (match (peek-char port)
          (#\@
           (read-char port)
-          (enchanted
-           (Comb* (Atom "unsyntax-splicing")
-                  (read-list from: port at: path upto: 1))
-           path))
+          (let ((c (read-char port)))
+             (if (eqv? c #\() ;)
+                 (read-list from: port
+                            at: path
+                            into: (Comb style: BorderStyle:UnsyntaxSplicing))
+                 (read-atom into: (Atom #\# #\, #\@ c)
+                            from: port))))
          (_
-          (enchanted
-           (Comb* (Atom "unsyntax")
-                  (read-list from: port at: path upto: 1))
-           path))))
+          (let ((c (read-char port)))
+             (if (eqv? c #\() ;)
+                 (read-list from: port
+                            at: path
+                            into: (Comb style: BorderStyle:Unsyntax))
+                 (read-atom into: (Atom #\# #\, c)
+                            from: port))))))
+      (#\( ;)
+       (read-list from: port
+                  at: path
+                  into: (Comb style: BorderStyle:List)))
+      (#\\
+       (let ((c (peek-char port)))
+         (if (or (eof-object? c)
+                 (char-whitespace? c))
+             (Atom #\# #\\)
+             (read-atom into: (Atom #\# #\\ (read-char port))
+                        from: port))))
+
       (c (read-atom into: (Atom #\# c) from: port))))
-  
+
 #+END_SRC
 
 It also refers to the ~read-atom~ procedure mentioned
@@ -7685,6 +7775,17 @@ class that will be elaborated in the future.
   ╰      ╰     ╯          ╯        
   ")
 
+   (let ((document ::Comb (call-with-input-string "\
+  #'(define #`(! n)
+    #,@(if #,(<= n 1)
+        1  #| base case |#
+      '(* n `(! ,(- n 1)))))
+  ,(e.g. ,@(! 5) ===> 120)
+  " read-document)))
+    (painter:clear!)
+    (document:render! (Cursor))
+    (display (painter:toString)))
+
   (test-report)
 #+END_SRC
 
@@ -7715,7 +7816,37 @@ its children and adjust the column value accordingly.
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref Comb--serialize :noweb no-export
-  (define-protected (serialize- port ::OutputPort indent ::int)::void
+  (define-static parentheses
+    ::(sequence-of String)
+    #|BorderStyle:|#
+    (vector
+     "" ""     #|None|#
+     "" ""     #|Atom|#
+     "(" ")"   #|Parentheses|#
+     "'(" ")"  #|Quote|#
+     "`(" ")"  #|Quasiquote|#
+     ",(" ")"  #|Unquote|#
+     ",@(" ")" #|UnquoteSplicing|#
+     "#("  ")" #|List|#
+     "#'(" ")" #|Syntax|#
+     "#`(" ")" #|Quasisyntax|#
+     "#,(" ")" #|Unsyntax|#
+     "#,@(" ")"#|UnsyntaxSplicing|#
+     "{" "}"   #|Curly|#
+     "\"" "\"" #|Text|#
+     "#|" "|#" #|BlockComment|#
+     ";" "\n"  #|LineComment|#
+     ))
+
+  (define-static (left-paren style::BorderStyle)::String
+    (parentheses (* 2 (style:ordinal))))
+
+  (define-static (right-paren style::BorderStyle)::String
+    (parentheses (+ (* 2 (style:ordinal)) 1)))
+
+  (define (serialize port ::OutputPort indent ::int)::void
+    (for c in: (left-paren style)
+      (write-char c port))
     (set! indent (port:getColumnNumber))
     (let ((first-space ::Space (spaces 0)))
       (first-space:serialize port indent))
@@ -7727,12 +7858,9 @@ its children and adjust the column value accordingly.
                       (not (space:breaks-line?)))
              (write-char #\newline port)
              (times indent write-char #\space port))
-           (space:serialize port indent))))
-
-  (define (serialize port ::OutputPort indent ::int)::void
-    (write-char #\( port)
-    (serialize- port indent)
-    (write-char #\) port))
+           (space:serialize port indent)))
+    (for c in: (right-paren style)
+      (write-char c port)))
 
   <<serialize-toString>>
 
@@ -7858,6 +7986,8 @@ We can now test whether the algorithm works correctly:
     <<Space--representation>>
     <<Space--serialize>>
     )
+
+  <<BorderStyle--definition>>
 
   (define-object (Comb)::Tile::Iterable
     <<Comb--collection-operations>>
@@ -9162,6 +9292,8 @@ These operations can be tested non-interactively:
           "."
           content)))
 
+  <<BorderStyle--definition>>
+  
   (define-object (Comb)::Tile::Iterable
 
     <<Comb--collection-operations>>
@@ -10862,9 +10994,6 @@ to out document model, which consists of the
   (define-object (Document)
     <<Document--definition>>
 
-    (define (serialize port ::OutputPort indent ::int)::void
-      (super serialize- port indent))
-
     (Comb)
     (set! style BorderStyle:None))
 
@@ -10956,6 +11085,7 @@ operations:
   <<header>>
   (module-name (document parsing))
   (import (language-extensions))
+  (import (painter interface))
   (import (document elements))
   (import (document model))
   (import (document extensions))
@@ -11087,6 +11217,13 @@ This allows us to rephrase the test:
      1           
    (* n (! (- n 1)))))
   (e.g. (! 5) ===> 120)
+
+  #'(define #`(! n)
+    #,@(if #,(<= n 1)
+        1  #| base case |#
+      '(* n `(! ,(- n 1)))))
+  ,(e.g. ,@(! 5) ===> 120)
+
   "
         (lambda (port)
           (read-list from: port into: editor:document)))
