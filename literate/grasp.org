@@ -6482,7 +6482,7 @@ everything, we can provide a /partial implementation/.
 
   (define (empty?)::boolean
     (and (= (fragments:size) 1)
-         (= 0 (fragments 0))))
+         (is (fragments 0) <= 0)))
 
   (define (clear!)::void
     (fragments:clear)
@@ -6591,6 +6591,15 @@ everything, we can provide a /partial implementation/.
            (increase! base by: (index-positions (fragments i))))
       (+ base (min (max 0 (fragments fragment-index))
                    (max 0 (as int (quotient offset space-width)))))))
+
+#+END_SRC
+
+A ~Space~ ~breaks-line?~ if its ~fragments~ contain more
+than one element:
+
+#+BEGIN_SRC scheme :noweb-ref Space--representation :noweb no-export
+  (define (breaks-line?)::boolean
+    (is (fragments:size) > 1))
 
 #+END_SRC
 
@@ -7692,8 +7701,10 @@ we need to track their indentation levels.
 
 We now need to implement the ~serialize~ method for ~Comb~,
 ~Space~ and ~Textual~. The case of ~Comb~ is fairly
-straightforward: we simply invoke the ~serialize~ method on its
-children and adjust the column value accordingly.
+straightforward: we simply invoke the ~serialize~ method on
+its children and adjust the column value accordingly.
+(However, we also make sure that a newline is inserted after
+~LineComment~ in order not to produce a broken document)
 
 #+BEGIN_SRC scheme :noweb-ref serialize-toString :noweb no-export
   (define (toString)::String
@@ -7704,11 +7715,23 @@ children and adjust the column value accordingly.
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref Comb--serialize :noweb no-export
+  (define-protected (serialize- port ::OutputPort indent ::int)::void
+    (set! indent (port:getColumnNumber))
+    (let ((first-space ::Space (spaces 0)))
+      (first-space:serialize port indent))
+    (for i::int from: 0 below: (tiles:size)
+         (let ((tile ::Tile (tiles i))
+               (space ::Space (spaces (+ i 1))))
+           (tile:serialize port indent)
+           (when (and (is tile instance? LineComment)
+                      (not (space:breaks-line?)))
+             (write-char #\newline port)
+             (times indent write-char #\space port))
+           (space:serialize port indent))))
+
   (define (serialize port ::OutputPort indent ::int)::void
     (write-char #\( port)
-    (set! indent (port:getColumnNumber))
-    (for element::Element in: (this)
-      (element:serialize port indent))
+    (serialize- port indent)
     (write-char #\) port))
 
   <<serialize-toString>>
@@ -9262,6 +9285,10 @@ of two or more operations together:
     (Edit)
     (assert (isnt operations empty?)))
 
+  (define (Edits . operations)::Edit
+    (assert (isnt operations null?))
+    (EditSequence operations))
+
 #+END_SRC
 
 The exact set of operations is going to be defined later,
@@ -9970,11 +9997,11 @@ wrap the entire expression inside ~ExpressionComment~:
            (target ::Element (cursor:target)))
       (assert (cursor:final?))
       (if (eq? target (this))
-        (match c
-          (#\]
+        (case c
+          (#|{([|#(#\} #\] #\))
            (cursor:unnest-right!)
            #!null)
-          (_
+          (else
            (if (= tip 0)
                (cursor:primitive-advance!)
                (cursor:primitive-retreat!))
@@ -10046,26 +10073,26 @@ in particular for ~Space~:
 #+BEGIN_SRC scheme :noweb-ref Space--editing :noweb no-export
   (define (insert-character c)::(maybe Edit)
     (let ((cursor ::Cursor (current-cursor)))
-      (match c
-        (#\space
+      (case c
+        ((#\space)
          (GrowSpace 1 (copy cursor)))
-        (#\newline
+        ((#\newline)
          (BreakSpace (copy cursor)))
-        (#\" ;"
+        ((#\" #|"|#)
          (InsertSlice (Comb (Text)) (copy cursor)))
-        (#\;
+        ((#\;)
          (if (is (fragment-index (cursor:top))
                  >= (- (fragments:size) 1))
-             (EditSequence `(,(BreakSpace (copy cursor))
-                             ,(InsertSlice (Comb (LineComment))
-                                           (copy cursor))))
+             (Edits (BreakSpace (copy cursor))
+                    (InsertSlice (Comb (LineComment))
+                                 (copy cursor)))
              (InsertSlice (Comb (LineComment)) (copy cursor))))
-        (#\[ ;]
+        ((#\[ #\( #\{)
          (InsertSlice (Comb (Comb)) (copy cursor)))
-        (#\]
+        ((#\} #\) #\])
          (cursor:unnest-right!)
          #!null)
-        (_
+        (else
          (let* ((document ::Element (current-document))
                 (parent ::Comb (cursor:target/at -2))
                 (tip ::int (cursor:top))
@@ -10095,9 +10122,11 @@ in particular for ~Space~:
             ((= (fragments:size) (another:fragments:size))))
       (escape-with return
         (for i::int from: 0 below: (fragments:size)
-             (ostensibly-equal-fragments?
-              (fragments i)
-              (another:fragments i))))))
+             (unless (ostensibly-equal-fragments?
+                      (fragments i)
+                      (another:fragments i))
+               (return #false)))
+        (return #true))))
 
 #+END_SRC
 
@@ -10299,10 +10328,10 @@ with an empty ~BlockComment~:
             (Replace (this) (BlockComment) cursor))
           #!null))
 
-       (#;#\[ (#\])
+       (#|({(|# (#\] #\) #\})
         (cursor:unnest-right!)
         #!null)
-       ((#\; #\| #\{ #\} #\( #\) #\[ #;#\] #\" #|"|#) #!null)
+       ((#\; #\| #\{ #\( #\[ #;#\] #\" #|"|#) #!null)
        (else
         (super insert-character c)))))
 
@@ -10449,27 +10478,34 @@ atoms (because then those atoms need to be merged).
 
 #+BEGIN_SRC scheme :noweb-ref Space--editing :noweb no-export
   (define (delete-character)::(maybe Edit)
-    (let* ((cursor ::Cursor (current-cursor))
-           (tip ::int (cursor:top))
-           (document ::Element (current-document)))
+    (given* ((cursor ::Cursor (current-cursor))
+             ((is (cursor:size) >= 2))
+             (tip ::int (cursor:top))
+             (document ::Element (current-document)))
       (cond
        ((= tip 0)
         (cursor:primitive-retreat!)
         (document:delete-character))
 
-       ((given ((1 (last-index))
-                (parent ::Comb (cursor:target/at -2))
-                (top (cursor:get -2))
-                (left ::Atom (parent:element-at (- top 1)))
-                (right ::Atom (parent:element-at (+ top 1)))))
+       ((given* ((1 (last-index))
+                 (parent ::Comb (cursor:target/at -2))
+                 (top ::int (cursor:get -2))
+                 (left ::Atom (parent:element-at (- top 1)))
+                 (right ::Atom (parent:element-at (+ top 1)))))
         (MergeElements #;removing (copy (this)) #;at (copy cursor)))
 
        (else
-        (given ((index offset (fragment-index+offset tip))
-                (fragment (fragments index)))
-          (if #;< (is offset > 0)
+        (given* ((index offset (fragment-index+offset tip))
+                 (parent ::Comb (cursor:target/at -2))
+                 (top ::int (cursor:get -2))
+                 (previous ::Tile (parent:element-at (- top 1)))
+                 (fragment (fragments index)))
+          (if (is offset > 0)
               (GrowSpace -1 (copy cursor))
-              (JoinSpace (copy cursor))))))))
+              (if (and (LineComment? previous)
+                       (is (fragments:size) < 3))
+                  #!null
+                  (JoinSpace (copy cursor)))))))))
 
 #+END_SRC
 
@@ -10788,6 +10824,7 @@ to out document model, which consists of the
   (import (language-extensions))
   (import (document elements))
   (import (painter interface))
+  (import (utils debug))
 
   (define-object (Space)::Element
     <<Space--representation>>
@@ -10824,9 +10861,13 @@ to out document model, which consists of the
 
   (define-object (Document)
     <<Document--definition>>
+
+    (define (serialize port ::OutputPort indent ::int)::void
+      (super serialize- port indent))
+
     (Comb)
     (set! style BorderStyle:None))
-  
+
   <<Edit--operations>>
 
 #+END_SRC
@@ -11275,15 +11316,6 @@ information:
 #+BEGIN_SRC scheme :noweb-ref Comb--before-space-rendering :noweb no-export
   (when (space:breaks-line?)
     <<Comb-rendering--update-line-information>>)
-#+END_SRC
-
-where a ~Space~ ~breaks-line?~ if its ~fragments~ contain
-more than one element:
-
-#+BEGIN_SRC scheme :noweb-ref Space--remaining-methods :noweb no-export
-  (define (breaks-line?)::boolean
-    (is (fragments:size) > 1))
-
 #+END_SRC
 
 What it means to update line informatio during ~Comb~
@@ -12265,14 +12297,29 @@ the ~(document model)~ module.
 
 In addition to resizing tiles, we also want to be able to
 copy and rearrange them by simply picking them up and
-dragging them:
+dragging them (we have to be mindful not to allow a
+zero-width space between atoms)):
 
 #+BEGIN_SRC scheme :noweb-ref GRASP-Editor--drag-from-dispatch :noweb no-export
   ((given ((target ::Tile)
            ((target:can-be-dragged-from? x0 y0)))
      (let* ((extraction ::Edit (RemoveSlice (Comb (copy target))
                                             (copy cursor)))
-            (undo ::Edit (extraction:perform! document)))
+            (undo ::Edit
+                  (let* ((undo ::Edit (extraction:perform! document))
+                         (cursor ::Cursor (undo:position))
+                         (place ::Element (cursor:target)))
+                    (or (given ((place ::Space)
+                                ((is (cursor:size) >= 2))
+                                (top ::int (cursor:get -2))
+                                ((is top > 1))
+                                ((place:empty?))
+                                (space-insertion::Edit
+                                 (parameterize ((current-cursor cursor))
+                                   (place:insert-character #\space))))
+                          (Edits (space-insertion:perform! document)
+                                 undo))
+                        undo))))
        <<DraggingTile>>)))
 #+END_SRC
 
@@ -12399,18 +12446,25 @@ to be able to decide whether it is capable of accepting it:
   (accept another::Tile cursor::Cursor)::(maybe Edit)
 #+END_SRC
 
-In case of ~Comb~, it can ~accept~ another ~Comb~ and append its content
-to its front or back (and not accept anything else):
+In case of ~Comb~, it can ~accept~ another ~Comb~ and append
+its content to its front or back (and not accept anything
+else).
 
 #+BEGIN_SRC scheme :noweb-ref Comb--remaining-methods :noweb no-export
   (define (accept another::Tile cursor::Cursor)::(maybe Edit)
     (given* ((another ::Comb)
              (document ::Document (current-document))
-             (operation ::Edit (InsertSlice another cursor)))
-      (if (= (cursor:top) 0)
-          (cursor:advance!)
-          (cursor:retreat!))
-      (operation:perform! document)))
+             (top ::int (cursor:top))
+             ((match top
+                (0             (cursor:advance!) #t)
+                (,(last-index) (cursor:retreat!) #t)
+                (n  (WARN "unexpected index: "n) #f)))
+             (space-addition ::Edit (parameterize ((current-cursor cursor))
+                                      (document:insert-character #\space)))
+             (space-removal ::Edit (space-addition:perform! document))
+             ((truly (unless (= top 0) (cursor:advance!))))
+             (insertion ::Edit (InsertSlice another cursor)))
+      (Edits (insertion:perform! document) space-removal)))
 
 #+END_SRC
 
@@ -12443,7 +12497,10 @@ which needs to consider whether the target is a ~Space~
 the element anywhere, we put the element back.
 
 #+BEGIN_SRC scheme :tangle document/editor.scm :noweb no-export
-  (define-object (Move target ::Tile x0 ::real y0 ::real unextract ::Edit)::Drag::Pane
+  (define-object (Move target ::Tile
+                       x0 ::real y0 ::real
+                       unextract ::Edit)
+    ::Drag::Pane
     (define (render!)::void
       (painter:with-translation x0 y0
         (lambda ()
@@ -12454,22 +12511,87 @@ the element anywhere, we put the element back.
       (increase! y0 by: dy))
 
     (define (drop! x::real y::real vx::real vy::real)::(maybe Edit)
-      (given* ((document ::Document (current-document))
-               (cursor ::Cursor _ _ (document:cursor-under* x y (Cursor)))
+      (or 
+       (given ((document ::Document (current-document))
+               (cursor ::Cursor _ _ (document:cursor-under*
+                                     x y (Cursor)))
+               (tip ::int (cursor:top))
+               (top ::int (cursor:get -2))
+               (parent ::Element (cursor:target/at -2))
                (host ::Element (cursor:target)))
-        (match host
-          (space::Space
-           (let ((slice-insertion ::Edit (InsertSlice (Comb target) cursor)))
-             (EditSequence `(,(slice-insertion:perform! document) ,unextract))))
-          (tile::Tile
-           (match (tile:accept target cursor)
-             (unaccept::Edit
-              (EditSequence `(,unaccept ,unextract)))
-             (#!null
-              (unextract:perform! document)
-              #!null))))))
+         (match host
+           (space::Space
+            (given ((slice-insertion ::Edit (InsertSlice
+                                             (Comb target)
+                                             cursor))
+                    (index offset (space:fragment-index+offset
+                                   (cursor:top))))
+              (cond
+               ;; dropping LineComment should add a newline
+               ;; (if there isn't one yet)
+               ((and (is target instance? LineComment)
+                     (is (- (space:fragments:size) index) < 2))
+                (let* ((break ::Edit
+                              (parameterize ((current-cursor cursor))
+                                (space:insert-character #\newline)))
+                       (unbreak ::Edit (break:perform! document)))
+                  (Edits (slice-insertion:perform! document)
+                         unbreak unextract)))
+               ;; dropping after a line comment should move the tile to
+               ;; another line (possibly creating it, if it doesn't
+               ;; exist)
+               ((and (is top > 1)
+                     (= index 0)
+                     (is (parent:element-at (- top 1))
+                         instance? LineComment))
+                (cond
+                 ((space:breaks-line?)
+                  (cursor:pop!)
+                  (cursor:push! (+ (max 0 (space:fragments 0)) 1))
+                  (let* ((space-insertion ::Edit
+                                          (parameterize ((current-cursor cursor))
+                                            (space:insert-character #\space)))
+                         (space-removal ::Edit (space-insertion:perform! document)))
+                    (Edits (slice-insertion:perform! document)
+                           space-removal
+                           unextract)))
+                 (else
+                  (cursor:pop!)
+                  (cursor:push! 0)
+                  (let* ((break ::Edit
+                                (parameterize ((current-cursor cursor))
+                                  (space:insert-character #\newline)))
+                       (unbreak ::Edit (break:perform! document)))
+                    (cursor:pop!)
+                    (cursor:push! tip)
+                    (Edits (slice-insertion:perform! document)
+                           unbreak unextract)))))
+               ((and (is target instance? Atom)
+                     (is tip = 0)
+                     (is top > 0))
+                (let* ((space-insertion::Edit
+                        (parameterize ((current-cursor cursor))
+                          (space:insert-character #\space)))
+                       (space-removal ::Edit
+                                      (space-insertion:perform!
+                                       document)))
+                  (cursor:advance!)
+                  (Edits (slice-insertion:perform! document)
+                         space-removal unextract)))
 
-    (IgnoreInput))
+               (else
+                (Edits (slice-insertion:perform! document)
+                       unextract)))))
+           (tile::Tile
+            (match (tile:accept target cursor)
+              (unaccept::Edit
+               (Edits unaccept unextract))
+              (_ #f)))))
+       (begin
+         (unextract:perform! (current-document))
+         #!null)))
+
+  (IgnoreInput))
 
 #+END_SRC
 
@@ -12478,6 +12600,8 @@ Finally we can easily explain what ~DraggingTile~ is about:
 #+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export
   (Move target (- x x0) (- y y0) undo)
 #+END_SRC
+
+
 
 
 java -Dkawa.immediate.shared-loader=true -jar ../libs/kawa.jar test/foo.scm
