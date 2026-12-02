@@ -7630,6 +7630,7 @@ corresponding characters.
               (result:add (read-char port))
               (next (+ slash-pairs 1)))
              (else
+              (times slash-pairs (lambda () (result:add #\\)))
               (result:add c)
               (next 0)))))
          (else
