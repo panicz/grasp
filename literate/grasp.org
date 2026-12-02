@@ -4924,12 +4924,12 @@ more decent type checking for the language.
 
 ** The implementations of GRASP
 
-So far, reading this text may have seemed a bit like reading a
-grammar book or a dictionary: it didn't seem to have any
+So far, reading this text may have seemed a bit like reading
+a grammar book or a dictionary: it didn't seem to have any
 specific topic, or /thing it is about/.
 
-In this part we're going to finally tackle the actual subject
-of this book, namely -- the GRASP editor.
+In this part we're going to finally tackle the actual
+subject of this book, namely -- the GRASP editor.
 
 GRASP is designed to run in many different environments.
 And while the code for things like handling input and
@@ -4975,8 +4975,8 @@ sections describing particular capabilities. Each section
 will define a name of a capability and an interface that
 needs to be implemented for the capability to be effective.
 
-The resulting interface and its implementations are going
-to be rather complex, so it is important to be able to develop
+The resulting interface and its implementations are going to
+be rather complex, so it is important to be able to develop
 and test them gradually and incrementally.
 
 Eventually there will be a definition that builds an
@@ -4985,10 +4985,10 @@ capabilities defined in the subsections, followed by the
 ~painter~ variable that will be used by the actual
 implementations of GRASP to perform all rendering.
 
-But before that happens, we will develop and test
-some simplified versions of the ~Painter~ interface
-with an implementation that is capable of rendering
-things to a character string.
+But before that happens, we will develop and test some
+simplified versions of the ~Painter~ interface with an
+implementation that is capable of rendering things to a
+character string.
 
 **** Managing rendering context
 
@@ -5009,13 +5009,14 @@ scaling or a transformation of the color space.
 
 Of course, not everything is going to work everywhere. For
 example, there is no reasonable way to rotate the coordinate
-system in the terminal client, so in that case such instructions
-are simply going to be ignored.
+system in the terminal client, so in that case such
+instructions are simply going to be ignored.
 
-All rendering context management methods in our API are going
-to take some number of parameters followed by a /thunk/ that
-is supposed to be executed in the modified context. This way
-we won't need to worry about restoring the context.
+All rendering context management methods in our API are
+going to take some number of parameters followed by a
+/thunk/ that is supposed to be executed in the modified
+context. This way we won't need to worry about restoring the
+context.
 
 #+BEGIN_SRC scheme :tangle no :noweb-ref painter-subinterfaces :noweb no-export
   (define-interface CanManageRenderingContext ()
@@ -5085,6 +5086,7 @@ different types of borders.
      Unsyntax
      UnsyntaxSplicing
      Curly
+     ExpressionComment
      Text
      BlockComment
      LineComment
@@ -5163,9 +5165,6 @@ characters.
     (draw-text! text::CharSequence font::FontProxy)::real
     (text-width text::CharSequence font::FontProxy)::real
     (mark-caret! font::FontProxy)::void
-    ;; where the caret was last marked, in absolute screen
-    ;; coordinates -- nothing, if the frame being rendered
-    ;; hasn't marked one
     (caret-position)::(maybe (Values real real))
     (caret-height)::real
     (character-index position::real text::CharSequence font::FontProxy)::int
@@ -5300,40 +5299,47 @@ by its descendant classes.
       "⎢ "          " ⎥"
       "⎣ "    ""    " ⎦")
      (BorderCharacters
-      "┏"    "━"     "┓"
-      " "            " "
-      " " #|Syntax|# " "
-      " "            " "
-      " "            " "
-      "┗"    "━"     "┛")
+      "┳╸"     ""     "╺┳"
+      "┃ "            " ┃"
+      "┃ " #|Syntax|# " ┃"
+      "┇ "            " ┇"
+      "┋ "            " ┋"
+      "┻╸"     ""     "╺┻")
      (BorderCharacters
-      "╒"       "═"       "╕"
-      " "                 " "
-      " " #|Quasisyntax|# " "
-      " "                 " "
-      " "                 " "
-      "╘"       "═"       "╛")
+      "╥╴"       ""        "╶╥"
+      "║ "                 " ║"
+      "║ " #|Quasisyntax|# " ║"
+      "║ "                 " ║"
+      "║ "                 " ║"
+      "╨╴"       ""        "╶╨")
      (BorderCharacters
-      "┌"      ""      "┐"
-      " "              " "
-      " " #|Unsyntax|# " "
-      " "              " "
-      " "              " "
-      "└"      ""      "┘")
+      "┬ "      ""      " ┬"
+      "│ "              " │"
+      "│ " #|Unsyntax|# " │"
+      "┆ "              " ┆"
+      "┊ "              " ┊"
+      "┴╴"      ""      "╶┴")
      (BorderCharacters
-      " ┌"          ""          "┐ "
-      "  "                      "  "
-      "┄┤" #|UnsyntaxSplicing|# "├┄"
-      "  "                      "  "
-      "  "                      "  "
-      " └"          ""          "┘ ")
+      " ┬ "          ""          " ┬ "
+      " │ "                      " │ "
+      "┄┤ " #|UnsyntaxSplicing|# " ├┄"
+      " ┆ "                      " ┆ "
+      " ┊ "                      " ┊ "
+      " ┴╴"          ""          "╶┴ ")
      (BorderCharacters
       "⎧ "     ""    " ⎫"
       "⎪ "           " ⎪"
       "⎨ " #|Curly|# " ⎬"
       "⎪ "           " ⎪"
       "⎪ "           " ⎪"
-      "⎩ "     ""    " ⎭")   
+      "⎩ "     ""    " ⎭")
+     (BorderCharacters
+      "⧚ "           ""          " ⧛"
+      "⧚ "                       " ⧛"
+      "⧚ " #|ExpressionComment|# " ⧛"
+      "⧚ "                       " ⧛"
+      "⧚ "                       " ⧛"
+      "⧚ "           ""          " ⧛")
      (BorderCharacters
       "❝"   "┈"    "•"
       "┊"          "┊"
@@ -5603,7 +5609,7 @@ buffer to a string.
     (set! width 0)
     (set! height 0)
     (set! buffer #!null)
-    (self forget-caret!))
+    (self forget-caret!)) ;; or life is yours to miss
 
   (define-private (expand-buffer! new-width ::int new-height ::int)::void
     (assert (and (is width <= new-width) (is new-height >= height)))
@@ -5680,8 +5686,7 @@ recommend reading it.
 (The generated code can be found in the
 ~text/basic-text-painter.scm~ file.)
 
-#+NAME: basic-text-painter
-#+BEGIN_SRC scheme :tangle no :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref basic-text-painter :tangle no :noweb no-export
   <<painter-subinterfaces>>
 
   (define-interface Painter
@@ -5826,16 +5831,16 @@ challenge.
 
 For this reason, we represent program trees using a pair of
 arrays. The first array, containing $N$ elements, represents
-the semantic content of the tree (i.e. the same things one
-would normally find in Lisp's ~cons~ cells), while the other,
-containing $N+1$ elements, represents whitespace and comments
-between those elements.
+the actual elements of the tree (including comments), while
+the other, containing $N+1$ elements, represents spaces
+between those elements (which are semantically
+insignificant).
 
 We call this representation ~Comb~ -- because parenthesized
 expressions in Lisp often express a /combination/, but also
-because the array containing semantically meaningful
-elements resembles the teeth of a comb, and the other array
-resembles spaces between those teeth.
+because the array containing elements resembles the teeth of
+a comb, and the other array resembles spaces between (and
+around) those teeth.
 
 **** The collection operations of a ~Comb~
 
@@ -5850,6 +5855,12 @@ and there are going to be two distinct sub-types of
 ~Element~, namely -- a ~Space~ and a ~Tile~, where a ~Space~
 is a concrete type and ~Tile~ is an interface representing
 elements that occupy a rectangular area of the screen.
+
+Below is the implementation of basic intrinsic operations
+that are provided by ~Comb~. Note that the ones that are
+capable of modifying it are all /internal/, because we don't
+want external users to be able to omit the editing mechanism
+that track history, which are going to be elaborated later.
 
 #+BEGIN_SRC scheme :noweb-ref Comb--collection-operations :noweb no-export
   (define-internal tiles ::(sequence-of Tile)
@@ -6042,11 +6053,6 @@ elements that occupy a rectangular area of the screen.
       (set! view:tiles (tiles:subList lo hi))
       (set! view:spaces (spaces:subList lo (+ hi 1)))
       view))
-
-  (define-internal style ::BorderStyle BorderStyle:Parentheses)
-
-  (define-internal (setStyle target-style::BorderStyle)::void
-    (set! style target-style))
   
 #+END_SRC
 
@@ -6137,8 +6143,6 @@ that is easiest to get wrong.
 
     (define (toString)::String
       content))
-
-  <<BorderStyle--definition>>
 
   (define-object (Comb)::Tile::Iterable
 
@@ -6275,6 +6279,8 @@ would represent the current ~LayoutState~:
 
 #+END_SRC
 
+***** Representing ~Cursor~
+
 Tiles can also be rendered. Like most code editors, GRASP
 ought to let its users utilize keyboard for navigation and
 editing, and the way a certain ~Element~ looks might depend
@@ -6282,36 +6288,6 @@ on the position of a cursor. Unlike in text editors, the
 cursor of GRASP can be imagined as a sequence of integer
 numbers, where each integer is an index to an element at a
 given nesting level in the document.
-
-Since the cursor is used as a stack -- we descend into the
-document by pushing an index and come back up by popping it
--- we represent it using an ~ArrayStack~. But the cursor
-/wraps/ that stack rather than extending it: a cursor is not
-a list of indices that anyone may rearrange.
-
-The pushing and popping are still needed, because that is how
-the operations defined below walk a document, and so are
-~top~ and ~set-top!~. They are however declared with
-~delegate-internal~, which makes them visible only within
-this package, and that is deliberate: a cursor assembled by
-pushing arbitrary numbers would point at nothing, and nothing
-outside this package has any business making such a thing.
-The same goes for ~clear!~ and for the climbing operations:
-emptying a cursor or walking it to the front of whatever it
-happens to point at are steps, not things one wants to do.
-
-The operations defined below follow a convention that comes
-from the same consideration. Whether a cursor is valid, and
-what it points at, are properties of the cursor /and/ of a
-document, so each of those operations has to be told which
-document to use -- and such operations have names ending in
-~-in~ and are internal to this package. But the answer is
-nearly always the current document, so each of them also has
-a public counterpart, named without the ~-in~, which takes no
-document and reads ~(current-document)~ instead. Seen from
-the outside, then, a cursor is something one ~advance!~-s and
-~retreat!~-s, or sends ~to-start!~ or ~to-end!~, and that is
-very nearly all of it.
 
 #+BEGIN_SRC scheme :tangle no :noweb no-export :noweb-ref GRASP-ontology
   (define-object (Cursor)::Iterable::Cloneable
@@ -6386,9 +6362,9 @@ very nearly all of it.
 
 #+END_SRC
 
-As to the cursor itself, it's going to be represented
-using a /parameter/ (or a /dynamic variable/) called
-~current-cursor~:
+As to the cursor object in the editor, it's going to be
+represented using a /parameter/ (or a /dynamic variable/)
+called ~current-cursor~:
 
 #+BEGIN_SRC scheme :tangle no :noweb-ref GRASP-ontology :noweb no-export
   (define-parameter (current-cursor)::Cursor
@@ -6410,6 +6386,8 @@ that we are going to call ~path~. If ~(current-cursor)~
 is a ~prefix?~ of a given ~path~, then the element
 can be considered active.
 
+***** Rendering ~Comb~
+
 We aren't yet ready to define exactly what an ~Element~ is,
 because we haven't considered its interactive and editable
 nature.
@@ -6427,10 +6405,26 @@ every access.
   
 #+END_SRC
 
+For convenience, a ~Comb~ is also going to possess a
+/style/, which is going to specify how it's parentheses are
+going to look. This will allow us to use different
+parentheses for quoted expressions, quasiquoted expressions,
+vectors and so on, without multiplying entities beyond
+necessity.
+
+#+BEGIN_SRC scheme :tangle no :noweb-ref Comb--style :noweb no-export
+  (define-internal style ::BorderStyle BorderStyle:Parentheses)
+
+  (define-internal (setStyle target-style::BorderStyle)::void
+    (set! style target-style))
+#+END_SRC
+
 We're now equipped with everything needed to define the
 rendering function for ~Comb~ and its thereabouts.
 
 #+BEGIN_SRC scheme :tangle no :noweb-ref Comb--rendering :noweb no-export
+  <<Comb--style>>
+
   (define (render! path ::Cursor)::void
     (let* ((border-width ::real (painter:border-width style))
            (index ::int 1)
@@ -6508,7 +6502,7 @@ rendering function for ~Comb~ and its thereabouts.
 
 #+END_SRC
 
-***** Testing ~Comb~ rendering
+***** Representing ~Space~
 
 For the purpose of testing ~Comb~ rendering, we provide mock
 definitions of ~Element~. But we also need some definition
@@ -6535,6 +6529,9 @@ everything, we can provide a /partial implementation/.
     (and (= (fragments:size) 1)
          (is (fragments 0) <= 0)))
 
+  (define (breaks-line?)::boolean
+    (is (fragments:size) > 1))
+  
   (define (clear!)::void
     (fragments:clear)
     (fragments:add (as int 0)))
@@ -6576,11 +6573,30 @@ everything, we can provide a /partial implementation/.
   (define-internal (widen! increment::int)::void
     (increase! (last fragments) by: increment as: int))
 
+  (define-internal (fragment-index+offset cursor-index::int)::(Values int int)
+    (escape-with return
+      (let ((base ::int 0))
+        (for index::int from: 0 below: (length fragments)
+             (let ((positions ::int (index-positions
+                                     (fragments index))))
+               (when (is cursor-index < (+ base positions))
+                 (return index (- cursor-index base)))
+               (increase! base by: positions)))
+        (return (- (length fragments) 1)
+                (max 0 (last fragments))))))
+
 #+END_SRC
 
+***** Rendering ~Space~
+
+We can also provide a helper function for rendering a
+~Space~. It's not going to render too much: its main purpose
+is to draw a caret on a space that is being visited by
+~(current-cursor)~. It is an internal definition, because it
+only serves as a helper to ~Comb~'s ~render!~ method.
 
 #+BEGIN_SRC scheme :noweb-ref Space--rendering :noweb no-export
-  (define (render! path ::Cursor state::LayoutState)::void
+  (define-internal (render! path ::Cursor state::LayoutState)::void
     (let ((initial-left ::real state:left)
           (initial-top ::real state:top)
           (cursor ::Cursor (current-cursor))
@@ -6623,18 +6639,6 @@ everything, we can provide a /partial implementation/.
              (unless (= i last-index)
                (state:break! min-line-height))))))
 
-  (define-internal (fragment-index+offset cursor-index::int)::(Values int int)
-    (escape-with return
-      (let ((base ::int 0))
-        (for index::int from: 0 below: (length fragments)
-             (let ((positions ::int (index-positions
-                                     (fragments index))))
-               (when (is cursor-index < (+ base positions))
-                 (return index (- cursor-index base)))
-               (increase! base by: positions)))
-        (return (- (length fragments) 1)
-                (max 0 (last fragments))))))
-
   (define-internal (cursor-index fragment-index ::int offset ::real)::int
     (let ((base ::int 0)
           (space-width ::real (painter:space-width)))
@@ -6645,17 +6649,14 @@ everything, we can provide a /partial implementation/.
 
 #+END_SRC
 
-A ~Space~ ~breaks-line?~ if its ~fragments~ contain more
-than one element:
+***** Testing ~Comb~ rendering
 
-#+BEGIN_SRC scheme :noweb-ref Space--representation :noweb no-export
-  (define (breaks-line?)::boolean
-    (is (fragments:size) > 1))
-
-#+END_SRC
+We now have everything to write a test for rendering ~Comb~
+elements (although we do need to provide some mock
+implementation of ~Atom~ for the purpose of a test):
 
 #+BEGIN_SRC scheme :tangle test/everything.sh
-    java -jar ../libs/kawa.jar test/comb-rendering.scm
+  java -jar ../libs/kawa.jar test/comb-rendering.scm
 #+END_SRC
 
 #+BEGIN_SRC scheme :tangle test/comb-rendering.scm :mkdirp yes :noweb no-export :noweb-scope preceding
@@ -7096,6 +7097,26 @@ this-is-an-atom⸾
 •┈┈┈┈┈┈┈┈┈┈┈┈┈┈❞                      
 #+END_SRC
 
+**** TODO: The ~ExpressionComment~ class
+
+At this point we have defined ~Space~ and five classes of
+~Tile~, in particular ~Comb~, ~Atom~, ~Text~, ~BlockComment~
+and ~LineComment~ (all of them except ~Comb~ being
+specializations of the ~Textual~ abstract class).  One kind
+of ~Tile~ that is currently missing from our document is
+~ExpressionComment~.
+
+It should be implemented as a ~Tile~ that takes another
+~Tile~ as its argument, and that it passes most of its
+methods to that object.
+
+For the time being, we're not providing an implementation of
+that class. Instead we're going to represent an
+~ExpressionComment~ using a ~Comb~ with
+~BorderStyle:ExpressionComment~. This is problematic for
+many reasons, and it is certainly a shortcoming of the
+current edition of this document.
+
 **** Parsing
 
 Equipped in a set of primitive ~Textual~ elements, we can
@@ -7456,8 +7477,10 @@ to make the above code shorter, and it looks like this:
   (define (read-hash port ::InputPort path ::Stack)
     ::Tile
     (match (read-char port)
-      #;(#\; (ExpressionComment (read-list from: port
-                                         at: path upto: 1)))
+      (#\; (read-list from: port
+                      at: path
+                      upto: 1
+                      into: (Comb style: BorderStyle:ExpressionComment)))
       (#\| (read-block-comment from: port))
       (#\' (let ((c (read-char port)))
              (if (eqv? c #\() ;)
@@ -7822,6 +7845,7 @@ its children and adjust the column value accordingly.
      "#,(" ")" #|Unsyntax|#
      "#,@(" ")"#|UnsyntaxSplicing|#
      "{" "}"   #|Curly|#
+     "#;" ""   #|ExpressionComment|#
      "\"" "\"" #|Text|#
      "#|" "|#" #|BlockComment|#
      ";" "\n"  #|LineComment|#
@@ -7900,45 +7924,55 @@ We also need to implement serialization for our textual elements:
 
   (define-object (Text)
 
-    (define (serialize port ::OutputPort indent ::int)::void
-      (write-char #\" #|"|# port)
-
-      (let ((consecutive-slashes ::int 0))
-        (for c in: builder
-          (when (eqv? c #\" #|"|#)
-            (times (+ consecutive-slashes 1) write-char #\\ port))
-          (if (eqv? c #\\)
-              (increase! consecutive-slashes)
-              (set! consecutive-slashes 0))
-          (write-char c port))
-        (unless (even? consecutive-slashes)
-          (write-char #\\ port)))
-
-      (write-char #\" #|"|# port))
+    <<Text--serialize>>
 
     (Textual))
 
   (define-object (BlockComment)
 
-    (define (serialize port ::OutputPort indent ::int)::void
-      (write-char #\# port)
-      (write-char #\| port)
-      (super serialize port indent)
-      (write-char #\| port)
-      (write-char #\# port))
+    <<BlockComment--serialize>>
 
     (Textual))
 
   (define-object (LineComment)
 
-    (define (serialize port ::OutputPort indent ::int)::void
-      (write-char #\; port)
-      (super serialize port indent))
+    <<LineComment--serialize>>
 
     (Textual))
 
 #+END_SRC
 
+#+BEGIN_SRC scheme :noweb no-export :noweb-ref Text--serialize
+  (define (serialize port ::OutputPort indent ::int)::void
+    (write-char #\" #|"|# port)
+
+    (let ((consecutive-slashes ::int 0))
+      (for c in: builder
+        (when (eqv? c #\" #|"|#)
+          (times (+ consecutive-slashes 1) write-char #\\ port))
+        (if (eqv? c #\\)
+            (increase! consecutive-slashes)
+            (set! consecutive-slashes 0))
+        (write-char c port))
+      (times consecutive-slashes write-char #\\ port))
+
+    (write-char #\" #|"|# port))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb no-export :noweb-ref BlockComment--serialize
+  (define (serialize port ::OutputPort indent ::int)::void
+    (write-char #\# port)
+    (write-char #\| port)
+    (super serialize port indent)
+    (write-char #\| port)
+    (write-char #\# port))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb no-export :noweb-ref LineComment--serialize
+  (define (serialize port ::OutputPort indent ::int)::void
+    (write-char #\; port)
+    (super serialize port indent))
+#+END_SRC
 
 We can now test whether the algorithm works correctly:
 
@@ -7971,6 +8005,7 @@ We can now test whether the algorithm works correctly:
   <<BorderStyle--definition>>
 
   (define-object (Comb)::Tile::Iterable
+    <<Comb--style>>
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>    
     <<Comb--serialize>>
@@ -9713,21 +9748,7 @@ of ~<<TextualSubclasses--rendering>>~ and
 
   (define-object (Text)
 
-    (define (serialize port ::OutputPort indent ::int)::void
-      (write-char #\" #|"|# port)
-
-      (let ((consecutive-slashes ::int 0))
-        (for c in: builder
-          (when (eqv? c #\" #|"|#)
-            (times (+ consecutive-slashes 1) write-char #\\ port))
-          (if (eqv? c #\\)
-              (increase! consecutive-slashes)
-              (set! consecutive-slashes 0))
-          (write-char c port))
-        (unless (even? consecutive-slashes)
-          (write-char #\\ port)))
-
-      (write-char #\" #|"|# port))
+    <<Text--serialize>>
 
     (define-protected (font)::FontProxy
       (painter:text-font))
@@ -9742,12 +9763,7 @@ of ~<<TextualSubclasses--rendering>>~ and
 
   (define-object (BlockComment)
 
-    (define (serialize port ::OutputPort indent ::int)::void
-      (write-char #\# port)
-      (write-char #\| port)
-      (super serialize port indent)
-      (write-char #\| port)
-      (write-char #\# port))
+    <<BlockComment--serialize>>
 
     (define-protected (font)::FontProxy
       (painter:comment-font))
@@ -9762,9 +9778,7 @@ of ~<<TextualSubclasses--rendering>>~ and
 
   (define-object (LineComment)
 
-    (define (serialize port ::OutputPort indent ::int)::void
-      (write-char #\; port)
-      (super serialize port indent))
+    <<LineComment--serialize>>
 
     (define-protected (font)::FontProxy
       (painter:comment-font))
@@ -10106,10 +10120,7 @@ completeness we also need to define its inverse, ~EraseCharacters~:
 ***** Into ~Comb~
 
 The implementation of ~insert-character~ for ~Comb~
-typically delegates the decision to its children. One
-notable exception is when the user presses ~;~ on either
-the left or the right parenthesis -- in such cases, we
-wrap the entire expression inside ~ExpressionComment~:
+typically delegates the decision to its children:
 
 #+BEGIN_SRC scheme :noweb-ref Comb--editing :noweb no-export
   (define (insert-character c)::(maybe Edit)
