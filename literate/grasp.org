@@ -4402,11 +4402,11 @@ theads.
     (syntax-rules (::)
       
       ((_ (parameter-name) :: type initial-value)
-       (define parameter-name :: parameter[type]
+       (define parameter-name :: (specialize parameter type)
          (make-shared-parameter 'parameter-name initial-value)))
 
       ((_ (parameter-name) :: type)
-       (define parameter-name :: parameter[type]
+       (define parameter-name :: (specialize parameter type)
          (make-shared-parameter 'parameter-name #!null)))
       
       ((_ (parameter-name) initial-value)
@@ -7599,56 +7599,44 @@ because block comments in Scheme can be nested:
   
 #+END_SRC
 
-The ~read-text~ procedure is the most complex of them all,
-because it needs to handle various escape sequences.
+In the ~read-text~ procedure we only wish to treat ~\"~ as a
+special sequence that is converted to a single quotation
+mark. But since this gives rise to certain problematic
+situations, we must also treat the pairs ~\\~ that directly
+precede ~\"~ as single ~\~.
+
+This is different from how Scheme typically handles text
+strings, where it treats ~\\~ in any position as a single
+~\~ and replaces other escaped sequences (such as ~\n~) with
+corresponding characters.
 
 #+BEGIN_SRC scheme :noweb-ref advanced-parser :noweb no-export
   (define* (read-text into: result ::Text := (Text)
                       from: port ::InputPort := (current-input-port))
     ::Text
-    (define (read-hex-sequence #!optional (code 0))
-      (let ((d (peek-char port)))
-        (cond ((or (eof-object? d)
-                   (isnt d char-hex-digit?))
-               (result:add code))
-              (else
-               (read-char port)
-               (read-hex-sequence (+ (* code 16)
-                                     (char-hex-value d)))))))
-    (define (read-escaped)
-      (let ((c (read-char port)))
-        (cond
-         ((eof-object? c) result)
-         (else
-          (match c
-            (#\n (result:add #\newline))
-            (#\t (result:add #\tab))
-            (#\\ (result:add #\\))
-            (#\" #|"|# (result:add #\" #|"|#))
-            (#\r (result:add #\return))
-            (#\b (result:add #\backspace))
-            (#\f (result:add #\page))
-            (#\x (read-hex-sequence))
-            (#\newline (values))
-            (_
-             ;;(WARN "Unrecognized escape character: "c)
-             (result:add c)))
-          (read-normal)))))
-
-    (define (read-normal)
+    (let next ((slash-pairs ::int 0))
       (let ((c (read-char port)))
         (cond
          ((or (eof-object? c)
-              (eq? c #\" #|"|#))
+              (eqv? c #\" #|"|#))
           result)
-         ((eq? c #\\)
-          (read-escaped))
+         ((eqv? c #\\)
+          (let ((d (peek-char port)))
+            (cond
+             ((eqv? d #\" #|"|#)
+              (result:add (read-char port))
+              (next 0))
+             ((eqv? d #\\)
+              (result:add (read-char port))
+              (next (+ slash-pairs 1)))
+             (else
+              (result:add c)
+              (next 0)))))
          (else
+          (times slash-pairs (lambda () (result:add #\\)))
           (result:add c)
-          (read-normal)))))
+          (next 0))))))
 
-    (read-normal))
-  
 #+END_SRC
 
 We can now test our parser. Note that we haven't defined the
@@ -7894,65 +7882,57 @@ Lastly, we need to define serialization for ~Textual~
 
 #+BEGIN_SRC scheme :noweb-ref Textual--serialization :noweb no-export
 
-  (define-protected (prefix)::string
-    #!abstract)
-
-  (define-protected (suffix)::string
-    #!abstract)
-
-  (define-protected (escape? c)::boolean
-    #false)
-
-  (define-protected (escape-char)::Char
-    #\\)
-
   (define (serialize port ::OutputPort indent ::int)::void
-    (for c in: (prefix)
-      (write-char c port))
     (for c in: builder
-      (when (escape? c)
-        (write-char (escape-char) port))
-      (write-char c port))
-    (for c in: (suffix)
       (write-char c port)))
 
   <<serialize-toString>>
-  
+
 #+END_SRC
 
 We also need to implement serialization for our textual elements:
 
 #+BEGIN_SRC scheme :noweb no-export :noweb-ref TextualSubclasses--serialization
   (define-object (Atom)
-    (define-protected (prefix)::string "")
-
-    (define-protected (suffix)::string "")
 
     (Textual))
 
   (define-object (Text)
-    (define-protected (prefix)::string "\"")
 
-    (define-protected (suffix)::string "\"")
+    (define (serialize port ::OutputPort indent ::int)::void
+      (write-char #\" #|"|# port)
 
-    (define-protected (escape? c)::boolean
-      (or (eq? c #\" #|"|#)  (eq? c #\\)))
+      (let ((consecutive-slashes ::int 0))
+        (for c in: builder
+          (when (eqv? c #\" #|"|#)
+            (times (+ consecutive-slashes 1) write-char #\\ port))
+          (if (eqv? c #\\)
+              (increase! consecutive-slashes)
+              (set! consecutive-slashes 0))
+          (write-char c port))
+        (unless (even? consecutive-slashes)
+          (write-char #\\ port)))
+
+      (write-char #\" #|"|# port))
 
     (Textual))
 
   (define-object (BlockComment)
 
-    (define-protected (prefix)::string "#|")
-
-    (define-protected (suffix)::string "|#")
+    (define (serialize port ::OutputPort indent ::int)::void
+      (write-char #\# port)
+      (write-char #\| port)
+      (super serialize port indent)
+      (write-char #\| port)
+      (write-char #\# port))
 
     (Textual))
 
   (define-object (LineComment)
 
-    (define-protected (prefix)::string ";")
-
-    (define-protected (suffix)::string "")
+    (define (serialize port ::OutputPort indent ::int)::void
+      (write-char #\; port)
+      (super serialize port indent))
 
     (Textual))
 
@@ -9718,10 +9698,6 @@ of ~<<TextualSubclasses--rendering>>~ and
 
 #+BEGIN_SRC scheme :noweb no-export :noweb-ref TextualSubclasses--definitions
   (define-object (Atom)
-    (define-protected (prefix)::string "")
-
-    (define-protected (suffix)::string "")
-
     (define-protected (font)::FontProxy
       (painter:atom-font))
 
@@ -9735,12 +9711,22 @@ of ~<<TextualSubclasses--rendering>>~ and
     (Textual))
 
   (define-object (Text)
-    (define-protected (prefix)::string "\"")
 
-    (define-protected (suffix)::string "\"")
+    (define (serialize port ::OutputPort indent ::int)::void
+      (write-char #\" #|"|# port)
 
-    (define-protected (escape? c)::boolean
-      (or (eq? c #\" #|"|#)  (eq? c #\\)))
+      (let ((consecutive-slashes ::int 0))
+        (for c in: builder
+          (when (eqv? c #\" #|"|#)
+            (times (+ consecutive-slashes 1) write-char #\\ port))
+          (if (eqv? c #\\)
+              (increase! consecutive-slashes)
+              (set! consecutive-slashes 0))
+          (write-char c port))
+        (unless (even? consecutive-slashes)
+          (write-char #\\ port)))
+
+      (write-char #\" #|"|# port))
 
     (define-protected (font)::FontProxy
       (painter:text-font))
@@ -9755,9 +9741,12 @@ of ~<<TextualSubclasses--rendering>>~ and
 
   (define-object (BlockComment)
 
-    (define-protected (prefix)::string "#|")
-
-    (define-protected (suffix)::string "|#")
+    (define (serialize port ::OutputPort indent ::int)::void
+      (write-char #\# port)
+      (write-char #\| port)
+      (super serialize port indent)
+      (write-char #\| port)
+      (write-char #\# port))
 
     (define-protected (font)::FontProxy
       (painter:comment-font))
@@ -9772,9 +9761,9 @@ of ~<<TextualSubclasses--rendering>>~ and
 
   (define-object (LineComment)
 
-    (define-protected (prefix)::string ";")
-
-    (define-protected (suffix)::string "")
+    (define (serialize port ::OutputPort indent ::int)::void
+      (write-char #\; port)
+      (super serialize port indent))
 
     (define-protected (font)::FontProxy
       (painter:comment-font))
