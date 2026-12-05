@@ -1703,19 +1703,6 @@ macro cannot see the methods of a parent class.
          #'(define-simple-class object-name (supers ...)
              slots ... methods ...))
 
-
-        ;; if an object takes no constructor arguments but provides
-        ;; a one-argument `add' method, then -- in addition to the
-        ;; constructor that initializes its slots -- we also give it
-        ;; a variadic constructor which adds all of its arguments.
-        ;; This is what allows us to write (Comb (Atom "x") (Space " ")).
-        ;;
-        ;; Note that the slot initializers have to be repeated in both
-        ;; constructors, because Kawa only runs them in the constructor
-        ;; that they appear in. Note also that `add' is brought into
-        ;; the scope of the object being defined, so that it refers to
-        ;; the method of that object rather than to anything that might
-        ;; be called `add' here.
         ((object-definition (object-name)
                             ()
                             (supers ...)
@@ -1758,8 +1745,6 @@ macro cannot see the methods of a parent class.
                               ()
                               ()))
 
-        ;; the same as above, for objects that call a constructor
-        ;; of their parent
         ((object-definition (object-name)
                             ()
                             (supers ...)
@@ -4679,7 +4664,7 @@ day in the future.
         ((with ((variable type* ... value) ...) . actions)
          (with-syntax (((previous-value ...)
                         (generate-temporaries #'(variable ...))))
-           #'(let ((previous-value variable) ...)
+           #'(let ((previous-value type* ... variable) ...)
                (set! variable value)
                ...
                (try-finally
@@ -4687,6 +4672,18 @@ day in the future.
                 (begin
                   (set! variable previous-value)
                   ...))))))))
+
+  (define-syntax with*
+    (syntax-rules ()
+      ((with* ((variable type* ... value) . rest) . actions)
+       (let ((previous-value type* ... variable))
+         (set! variable value)
+         (try-finally
+          (with* rest . actions)
+          (begin
+            (set! variable previous-value)))))
+      ((with* () . actions)
+       (begin . actions))))
 
   (define-syntax-rule (the slot-name)
     (slot-ref (this) 'slot-name))
@@ -5024,8 +5021,8 @@ context.
     (with-rotation angle::real action::(maps () to: ,A))::,A
     (with-clip w::real h::real action::(maps () to: ,A))::,A
     (with-scale scale::real action::(maps () to: ,A))::,A
-    ;;(with-intensity intensity::<0.0-1.0> action::(maps () to: ,A))::,A
     (with-stretch horizontal::real vertical::real action::(maps () to: ,A))::,A
+    <<other-painter-rendering-context-methods>>
     )
 
 #+END_SRC
@@ -5086,7 +5083,6 @@ different types of borders.
      Unsyntax
      UnsyntaxSplicing
      Curly
-     ExpressionComment
      Text
      BlockComment
      LineComment
@@ -5200,8 +5196,8 @@ specific types of boxes are going to look.
      leftTop ::String     top ::String      rightTop ::String
      leftLine ::String                     rightLine ::String
      leftMiddle ::String                 rightMiddle ::String
-     leftEvenComment ::String       rightEvenComment ::String
      leftOddComment ::String         rightOddComment ::String
+     leftEvenComment ::String       rightEvenComment ::String
      leftBottom ::String bottom ::String rightBottom ::String)
     (define width  ::int (string-length leftLine))
     (define height ::int (if (top:isEmpty) 0 1))
@@ -5235,9 +5231,7 @@ Note that the definition of ~CharPainter~ refers to the
 ~put!~ abstract method, which is supposed to be overridden
 by its descendant classes.
 
-
-#+NAME: CharPainter--body
-#+BEGIN_SRC scheme :tangle no
+#+BEGIN_SRC scheme :noweb-ref CharPainter--body :noweb no-export
   (define-static Borders
     ::(sequence-of BorderCharacters)
     #|BorderStyle:|#
@@ -5334,13 +5328,6 @@ by its descendant classes.
       "⎪ "           " ⎪"
       "⎩ "     ""    " ⎭")
      (BorderCharacters
-      "⧚ "           ""          " ⧛"
-      "⧚ "                       " ⧛"
-      "⧚ " #|ExpressionComment|# " ⧛"
-      "⧚ "                       " ⧛"
-      "⧚ "                       " ⧛"
-      "⧚ "           ""          " ⧛")
-     (BorderCharacters
       "❝"   "┈"    "•"
       "┊"          "┊"
       "┊" #|Text|# "┊"
@@ -5362,7 +5349,6 @@ by its descendant classes.
       "⸾"                 " "
       "⸾"       ""        " ")
      ))
-
 
   (define-protected (put! c ::char left ::int top ::int)::void
     #!abstract)
@@ -5447,16 +5433,21 @@ by its descendant classes.
            (put! (border:bottom (modulo i bottom-length))
                  i 0))))
 
+  (define-protected (left-line border ::BorderCharacters)::String
+    border:leftLine)
+
   (define-protected (draw-left! height ::real
                                 border ::BorderCharacters
                                 selected ::SideSelected)
     ::void
     (for i ::int from: 0 below: border:width
          (put! (border:leftTop i) i 0))
-    (for line ::int from: 1 below: (- height 1)
-         (for i ::int from: 0 below: border:width
-              (put! (border:leftLine i) i line)))
-    (when (is height > 2)
+    (let ((bar ::String (left-line border)))
+      (for line ::int from: 1 below: (- height 1)
+           (for i ::int from: 0 below: border:width
+                (put! (bar i) i line))))
+    (when (and (is height > 2)
+               (isnt border:leftLine equal? border:leftMiddle))
       (for i ::int from: 0 below: border:width
            (put! (border:leftMiddle i) i (quotient height 2))))
     (when (is height > 1)
@@ -5465,16 +5456,21 @@ by its descendant classes.
     (when (eq? selected SideSelected:Left)
       (mark-parenthesis-caret!)))
 
+  (define-protected (right-line border ::BorderCharacters)::String
+    border:rightLine)
+
   (define-protected (draw-right! height ::real
                                  border ::BorderCharacters
                                  selected ::SideSelected)
     ::void
     (for i ::int from: 0 below: border:width
          (put! (border:rightTop i) i 0))
-    (for line ::int from: 1 below: (- height 1)
-         (for i ::int from: 0 below: border:width
-              (put! (border:rightLine i) i line)))
-    (when (is height > 2)
+    (let ((bar ::String (right-line border)))
+      (for line ::int from: 1 below: (- height 1)
+           (for i ::int from: 0 below: border:width
+                (put! (bar i) i line))))
+    (when (and (is height > 2)
+               (isnt border:rightLine equal? border:rightMiddle))
       (for i ::int from: 0 below: border:width
            (put! (border:rightMiddle i) i (quotient height 2))))
     (when (is height > 1)
@@ -5592,8 +5588,7 @@ It also provides a meaningful implementation of the
 ~toString~ method, which simply dumps the content of the
 buffer to a string.
 
-#+NAME: BasicTextPainter--body
-#+BEGIN_SRC scheme :tangle no
+#+BEGIN_SRC scheme :tangle no :noweb-ref BasicTextPainter--body :noweb no-export
   (define-private basic-font ::FontProxy (BasicTextPainterFont))
 
   (define (atom-font)::FontProxy basic-font)
@@ -5609,7 +5604,9 @@ buffer to a string.
     (set! width 0)
     (set! height 0)
     (set! buffer #!null)
-    (self forget-caret!)) ;; or life is yours to miss
+    (self forget-caret!) ;; or life is yours to miss
+    <<TextPainter:clear!>>
+    ) 
 
   (define-private (expand-buffer! new-width ::int new-height ::int)::void
     (assert (and (is width <= new-width) (is new-height >= height)))
@@ -5642,7 +5639,8 @@ buffer to a string.
                                 (+ y 1)
                                 height)))
             (expand-buffer! new-width new-height)))
-        (let ((n (+ (* width y) x)))
+        (let ((n ::int (+ (* width y) x)))
+          <<TextPainter:put!--before-buffer-assignment>>
           (set! (buffer n) c))
         )))
 
@@ -5657,8 +5655,8 @@ buffer to a string.
         (let ((mark-line ::int (+ (the caret-top) 1))
               (mark-column ::int (the caret-left)))
           (write-char #\newline)
-          (for line from: 0 below: height
-               (for column from: 0 below: width
+          (for line::int from: 0 below: height
+               (for column::int from: 0 below: width
                     (let* ((n (+ (* line width)
                                  column))
                            (c (buffer n)))
@@ -5666,7 +5664,9 @@ buffer to a string.
                                            (= line mark-line)
                                            (= column mark-column))
                                       #\^
-                                      c))))
+                                      c))
+                      <<TextPainter:toString--after-write-char>>
+                      ))
                (write-char #\newline))))))
 
 #+END_SRC
@@ -5886,7 +5886,7 @@ that track history, which are going to be elaborated later.
 
   ;; the indexing operator maps all the even indices to
   ;; spaces, and the odd elements to tiles
-  (define (get index ::int)::Object
+  (define (get index ::int)::Element
     (let* ((n ::int (size))
            (index (modulo index n)))
       (cond
@@ -6055,6 +6055,14 @@ that track history, which are going to be elaborated later.
       view))
   
 #+END_SRC
+
+We consider ~Comb~ to be a ~Container~:
+
+#+BEGIN_SRC scheme :noweb-ref GRASP-ontology :noweb no-export
+  (define-internal-interface Container (Element)
+    (put! index::int element::Element)::void)
+#+END_SRC
+
 
 ***** Testing the collection operations of ~Comb~
 
@@ -6669,8 +6677,6 @@ implementation of ~Atom~ for the purpose of a test):
 
   (define painter ::Painter (TextPainter))
 
-  <<GRASP-ontology>>
-
   (define-interface Element (Cloneable)
     #|
     This is a mock implementation
@@ -6680,6 +6686,8 @@ implementation of ~Atom~ for the purpose of a test):
     |#
     )
 
+  <<GRASP-ontology>>
+  
   (define-interface Tile (Element)
     (render! path::Cursor)::void
     (width)::real
@@ -6980,6 +6988,8 @@ units in GRASP
     (Textual))
 
   (define-object (Text)
+    (define (delimiter)::Char #\" #|"|#)
+
     (define-protected (font)::FontProxy
       (painter:text-font))
 
@@ -7005,7 +7015,7 @@ units in GRASP
 
     (define-protected (border-style)::BorderStyle
       BorderStyle:LineComment)
-    
+
     (Textual))
 
 #+END_SRC
@@ -7027,8 +7037,6 @@ rendering with our ~TextPainter~.
 
   (define painter ::Painter (TextPainter))
 
-  <<GRASP-ontology>>
-
   (define-interface Element (Cloneable)
     #|
     This is a mock implementation
@@ -7038,6 +7046,8 @@ rendering with our ~TextPainter~.
     |#
     )
 
+  <<GRASP-ontology>>
+  
   (define-interface Tile (Element)
     (render! path::Cursor)::void
     (width)::real
@@ -7097,7 +7107,7 @@ this-is-an-atom⸾
 •┈┈┈┈┈┈┈┈┈┈┈┈┈┈❞                      
 #+END_SRC
 
-**** TODO: The ~ExpressionComment~ class
+**** The ~ExpressionComment~ class
 
 At this point we have defined ~Space~ and five classes of
 ~Tile~, in particular ~Comb~, ~Atom~, ~Text~, ~BlockComment~
@@ -7106,16 +7116,133 @@ specializations of the ~Textual~ abstract class).  One kind
 of ~Tile~ that is currently missing from our document is
 ~ExpressionComment~.
 
-It should be implemented as a ~Tile~ that takes another
-~Tile~ as its argument, and that it passes most of its
-methods to that object.
+The implementation is fairly trivial -- it delegates most of
+its methods to the ~expression~ (which ought to be a ~Tile~
+passed as the only argument of the constructor). However, in
+case of rendering, we need to wrap the call to the ~render!~
+method in the ~Painter~'s ~with-comment~ method (yet to be
+defined):
 
-For the time being, we're not providing an implementation of
-that class. Instead we're going to represent an
-~ExpressionComment~ using a ~Comb~ with
-~BorderStyle:ExpressionComment~. This is problematic for
-many reasons, and it is certainly a shortcoming of the
-current edition of this document.
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--rendering :noweb no-export
+  (define (render! path::Cursor)::void
+    (path:push! 0)
+    (painter:with-comment (lambda () (expression:render! path)))
+    (path:pop!))
+
+  (define (width)::real
+    (expression:width))
+
+  (define (height)::real
+    (expression:height))
+
+#+END_SRC
+
+The prototype for the ~with-comment~ method in the ~Painter~
+interface is rather starightforward:
+
+#+BEGIN_SRC scheme :noweb-ref other-painter-rendering-context-methods :noweb no-export
+  (with-comment action::(maps () to: ,A))::,A
+#+END_SRC
+
+As to its implementation inside ~TextPainter~, we're going
+to use two /unicode modifiers/ (or /combining characters/).
+
+We use two of them, because comments can be nested, and we
+need to be able to distinguish between them (we could use
+more if we wanted to).
+
+#+BEGIN_SRC scheme :noweb-ref BasicTextPainter--body :noweb no-export
+  (define-private comment-modifier ::(maybe Char) #!null)
+  (define-private comment-level ::int 0)
+
+  (define-private (modifier-for-current-comment-level)
+    (cond
+     ((= comment-level 0) #!null)
+     ((odd? comment-level) #\x335)
+     ((even? comment-level) #\x338)))
+
+  (define (with-comment action::(maps () to: ,A))::,A
+    (with ((comment-level (+ comment-level 1)))
+      (action)))
+
+#+END_SRC
+
+We're going to provide a ~mapping~ between buffer index
+positions and appropriate combining characters
+
+#+BEGIN_SRC scheme :noweb-ref BasicTextPainter--body :noweb no-export
+  (define unicode-modifier ::(!maps (pair) to: (maybe Char))
+    (mapping (position ::pair)::Char #!null))
+
+#+END_SRC
+
+so that when ~comment-modifier~ is non-~#!null~, writing
+characters to ~TextPainter~'s ~buffer~ at ~n~-th position is
+also going to write to the ~modifier~ mapping:
+
+#+BEGIN_SRC scheme :noweb-ref TextPainter:put!--before-buffer-assignment :noweb no-export
+  (when (and comment-modifier (isnt c char-whitespace?))
+    (set! (unicode-modifier `(,x . ,y)) comment-modifier))
+#+END_SRC
+
+and when we're converting our ~Painter~ ~toString~, we want
+to append it to the output:
+
+#+BEGIN_SRC scheme :noweb-ref TextPainter:toString--after-write-char :noweb no-export
+  (given ((modifier (unicode-modifier `(,column . ,line))))
+    (write-char modifier))
+#+END_SRC
+
+We also need to override the ~draw-text!~ method to adjust
+the value of ~comment-modifier~ depending on the current
+~comment-level~, and to similarly modify the lines drawn
+using ~draw-box!~:
+
+#+BEGIN_SRC scheme :noweb-ref BasicTextPainter--body :noweb no-export
+  (define (draw-text! text ::CharSequence font ::FontProxy)::real
+    (with ((comment-modifier (modifier-for-current-comment-level)))
+      (super draw-text! text font)))
+
+  (define-protected (left-line border ::BorderCharacters)::String
+    (cond
+     ((= comment-level 0) border:leftLine)
+     ((odd? comment-level) border:leftOddComment)
+     ((even? comment-level) border:leftEvenComment)))
+
+  (define-protected (right-line border ::BorderCharacters)::String
+    (cond
+     ((= comment-level 0) border:rightLine)
+     ((odd? comment-level) border:rightOddComment)
+     ((even? comment-level) border:rightEvenComment)))
+
+#+END_SRC
+
+The ~unicode-modifier~ map should be cleared whenever ~TextPainter~ is cleared:
+
+#+BEGIN_SRC scheme :noweb-ref TextPainter:clear!
+  (reset! unicode-modifier)
+#+END_SRC
+
+We also need to implement the ~serialize~ method, which at this point
+is as simple as prepending ~#;~ to the ~expression~'s serialization:
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--serialization :noweb no-export
+  (define (serialize port ::OutputPort indent ::int)::void
+    (write-char #\# port)
+    (write-char #\; port)
+    (expression:serialize port indent))
+
+#+END_SRC
+
+Lastly, ~ExpressionComment~ is also a ~Container~ (that must
+contain a single element, namely -- ~expression~):
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment-Container-methods :noweb no-export
+  (define (put! index::int element::Element)::void
+    (assert (is element instance? Tile))
+    (set! expression (as Tile element)))
+
+#+END_SRC
 
 **** Parsing
 
@@ -7192,8 +7319,6 @@ We can now test the simplified parser on sample data:
 
   (define painter ::Painter (TextPainter))
 
-  <<GRASP-ontology>>
-
   (define-interface Element (Cloneable)
     #|
     This is a mock implementation
@@ -7203,6 +7328,8 @@ We can now test the simplified parser on sample data:
     |#
     )
 
+  <<GRASP-ontology>>
+  
   (define-interface Tile (Element)
     (render! path::Cursor)::void
     (width)::real
@@ -7217,7 +7344,7 @@ We can now test the simplified parser on sample data:
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
     <<Comb--rendering>>
-    )
+    (Container))
 
   (define-object (Textual)::Tile
     <<Textual--contents>>
@@ -7477,10 +7604,11 @@ to make the above code shorter, and it looks like this:
   (define (read-hash port ::InputPort path ::Stack)
     ::Tile
     (match (read-char port)
-      (#\; (read-list from: port
-                      at: path
-                      upto: 1
-                      into: (Comb style: BorderStyle:ExpressionComment)))
+      (#\; (let ((next ::Comb
+                       (read-list from: port
+                                  at: path
+                                  upto: 1)))
+             (ExpressionComment (next:tiles 0))))
       (#\| (read-block-comment from: port))
       (#\' (let ((c (read-char port)))
              (if (eqv? c #\() ;)
@@ -7641,12 +7769,12 @@ corresponding characters.
       (let ((c (read-char port)))
         (cond
          ((or (eof-object? c)
-              (eqv? c #\" #|"|#))
+              (eqv? c (result:delimiter)))
           result)
          ((eqv? c #\\)
           (let ((d (peek-char port)))
             (cond
-             ((eqv? d #\" #|"|#)
+             ((eqv? d (result:delimiter))
               (result:add (read-char port))
               (next 0))
              ((eqv? d #\\)
@@ -7684,8 +7812,6 @@ class that will be elaborated in the future.
 
   (define painter ::Painter (TextPainter))
 
-  <<GRASP-ontology>>
-
   (define-interface Element (Cloneable)
     #|
     This is a mock implementation
@@ -7695,6 +7821,8 @@ class that will be elaborated in the future.
     |#
     )
 
+  <<GRASP-ontology>>
+  
   (define-interface Tile (Element)
     (render! path::Cursor)::void
     (width)::real
@@ -7709,13 +7837,18 @@ class that will be elaborated in the future.
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
     <<Comb--rendering>>
-    )
+    (Container))
 
   (define-object (Textual)::Tile
+    (define (delimiter)::Char #\" #|"|#)
     <<Textual--contents>>
     <<Textual--rendering>>)
 
   <<TextualSubclasses--rendering>>
+
+  (define-object (ExpressionComment expression::Tile)::Tile
+    <<ExpressionComment--rendering>>
+    )
 
   <<advanced-parser>>
 
@@ -7788,7 +7921,9 @@ class that will be elaborated in the future.
   ")
 
    (let ((document ::Comb (call-with-input-string "\
-  #'(define #`(! n)
+  #;#'(define #`(! n) #;so #;(what 
+  #;(about) 
+  #;now?)
     #,@(if #,(<= n 1)
         1  #| base case |#
       '(* n `(! ,(- n 1)))))
@@ -7832,6 +7967,12 @@ its children and adjust the column value accordingly.
     ::(sequence-of String)
     #|BorderStyle:|#
     (vector
+     ;; Note that the only values in this array that are used are the
+     ;; ones that are effectively passed to Comb:setStyle, which means
+     ;; None, Parentheses, Quote, Quasiquote, Unquote, UnquoteSplicing,
+     ;; List, Syntax, Quasisyntax, Unsyntax and UnsyntaxSplicing, but
+     ;; excludes Atom, Text, BlockComment and LineComment.  Curly isn't
+     ;; used anywhere yet.
      "" ""     #|None|#
      "" ""     #|Atom|#
      "(" ")"   #|Parentheses|#
@@ -7845,7 +7986,6 @@ its children and adjust the column value accordingly.
      "#,(" ")" #|Unsyntax|#
      "#,@(" ")"#|UnsyntaxSplicing|#
      "{" "}"   #|Curly|#
-     "#;" ""   #|ExpressionComment|#
      "\"" "\"" #|Text|#
      "#|" "|#" #|BlockComment|#
      ";" "\n"  #|LineComment|#
@@ -7943,12 +8083,15 @@ We also need to implement serialization for our textual elements:
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb no-export :noweb-ref Text--serialize
+  (define (delimiter)::Char #\" #|"|#)
+
   (define (serialize port ::OutputPort indent ::int)::void
-    (write-char #\" #|"|# port)
+
+    (write-char (delimiter) port)
 
     (let ((consecutive-slashes ::int 0))
       (for c in: builder
-        (when (eqv? c #\" #|"|#)
+        (when (eqv? c (delimiter))
           (times (+ consecutive-slashes 1) write-char #\\ port))
         (if (eqv? c #\\)
             (increase! consecutive-slashes)
@@ -7956,7 +8099,7 @@ We also need to implement serialization for our textual elements:
         (write-char c port))
       (times consecutive-slashes write-char #\\ port))
 
-    (write-char #\" #|"|# port))
+    (write-char (delimiter) port))
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb no-export :noweb-ref BlockComment--serialize
@@ -8016,6 +8159,10 @@ We can now test whether the algorithm works correctly:
     <<Textual--serialization>>)
 
   <<TextualSubclasses--serialization>>
+
+  (define-object (ExpressionComment expression::Tile)::Tile
+    <<ExpressionComment--serialization>>
+    )
 
   <<advanced-parser>>
 
@@ -8242,6 +8389,23 @@ we count from 0):
 
 #+END_SRC
 
+**** Cursor-related operations in ~ExpressionComment~
+
+In case of ~ExpressionComment~ we always return the
+commented ~expression~, and we only have one index.
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--navigation :noweb no-export
+  (define (element-at index ::int)::Element
+    expression)
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--navigation :noweb no-export
+  (define (last-index)::int
+    0)
+
+#+END_SRC
+
 **** Operations on ~Cursor~
 
 The structure of a cursor is bound to a structure of a
@@ -8403,6 +8567,12 @@ adjacent ~Space~:
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref Textual--navigation :noweb no-export
+  (define (canonical-at? index ::int)::boolean
+    #true)
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--navigation :noweb no-export
   (define (canonical-at? index ::int)::boolean
     #true)
 
@@ -8818,8 +8988,8 @@ to obtain the most basic version of ~TerminalPainter~
 We'll start by defining the ~TerminalFont~ class:
 
 #+BEGIN_SRC scheme :noweb-ref TerminalPainter--prerequisites :noweb no-export
-  (define-object (TerminalFont fg ::TerminalColor
-                               bg ::TerminalColor
+  (define-object (TerminalFont fgcolor ::TerminalColor
+                               bgcolor ::TerminalColor
                                style ::TerminalTextStyle)
     ::FontProxy
     (define (height)::real 1))
@@ -8841,7 +9011,7 @@ required by the current (fairly minimal) version of the
     (TerminalTextStyle:noneOf TerminalTextDecoration:class))
 
   (define-private -atom-font ::FontProxy
-    (TerminalFont TerminalColor:ANSI:WHITE
+    (TerminalFont TerminalColor:ANSI:WHITE_BRIGHT
                   TerminalColor:ANSI:BLACK
                   (EnumSet:of TerminalTextDecoration:BOLD)))
 
@@ -8880,6 +9050,13 @@ required by the current (fairly minimal) version of the
       (terminal:setCharacter x y (decorated-character
                                   c fgcolor bgcolor style))))
 
+  (define (draw-text! text ::CharSequence font ::FontProxy)::real
+    (let ((font ::TerminalFont (as TerminalFont font)))
+      (with ((fgcolor (if (= comment-level 0) font:fgcolor fgcolor))
+             (bgcolor font:bgcolor)
+             (style font:style))
+        (super draw-text! text font))))
+
   (define-protected (draw-left! height ::real
                                 border ::BorderCharacters
                                 selected ::SideSelected)
@@ -8909,6 +9086,21 @@ required by the current (fairly minimal) version of the
        (with ((fgcolor TerminalColor:ANSI:BLACK)
               (bgcolor TerminalColor:ANSI:WHITE_BRIGHT))
          (super draw-right! height border selected)))))
+
+  (define-private comment-level ::int 0)
+
+  (define-private (font-color-for-current-comment-level)
+    ::TerminalColor
+    (cond
+     ((= comment-level 0) TerminalColor:ANSI:WHITE)
+     ((odd? comment-level) (TerminalColorRGB 128 128 128))
+     ((even? comment-level) (TerminalColorRGB 160 160 160))))
+
+  (define (with-comment action::(maps () to: ,A))::,A
+    (with* ((comment-level ::int (+ comment-level 1))
+            (fgcolor ::TerminalColor
+                     (font-color-for-current-comment-level)))
+      (action)))
 
 #+END_SRC
 
@@ -9074,14 +9266,14 @@ keys (for moving the cursor left and right), and to the
 
   (define painter ::Painter (TextPainter))
 
-  <<GRASP-ontology>>
-
-  <<GRASP-interactivity>>
-
   (define-interface Element (Cloneable)
     <<Element--cursor-operations>>
     <<Element--indexing>>
     )
+
+  <<GRASP-ontology>>
+
+  <<GRASP-interactivity>>
 
   (define-interface Tile (Element)
     (render! path::Cursor)::void
@@ -9102,7 +9294,7 @@ keys (for moving the cursor left and right), and to the
     <<Comb--whitespace-support>>
     <<Comb--rendering>>
     <<Comb--navigation>>
-    )
+    (Container))
 
   (define-object (Textual)::Tile
     <<Textual--contents>>
@@ -9110,6 +9302,10 @@ keys (for moving the cursor left and right), and to the
     <<Textual--navigation>>)
 
   <<TextualSubclasses--rendering>>
+
+  (define-object (ExpressionComment expression::Tile)::Tile
+    <<ExpressionComment--rendering>>
+    <<ExpressionComment--navigation>>)
 
   <<advanced-parser>>
 
@@ -9309,7 +9505,7 @@ These operations can be tested non-interactively:
           content)))
 
   <<BorderStyle--definition>>
-  
+
   (define-object (Comb)::Tile::Iterable
 
     <<Comb--collection-operations>>
@@ -9501,7 +9697,7 @@ going to pass it through a /parameter/ called
 
 #+BEGIN_SRC scheme :tangle input/keyboard.scm
   (define-parameter (unicode-input)::gnu.text.Char #\null)
-  
+
 #+END_SRC
 
 We also want to have an interface that can be employed for
@@ -9823,10 +10019,6 @@ As to the main part of the stub, it is defined as follows:
 
   (define painter ::Painter (TextPainter))
 
-  <<GRASP-ontology>>
-
-  <<GRASP-interactivity>>
-
   (define-interface Element (Cloneable)
     (congruent-with? another::Element)::boolean
     (serialize port ::OutputPort indent ::int)::void
@@ -9834,6 +10026,10 @@ As to the main part of the stub, it is defined as follows:
     <<Element--editing>>
     <<Element--indexing>>
     )
+
+  <<GRASP-ontology>>
+
+  <<GRASP-interactivity>>
 
   <<Edit-interface>>
 
@@ -9863,7 +10059,7 @@ As to the main part of the stub, it is defined as follows:
     <<Comb--splice!>>
     <<Comb--editing>>
     <<Comb--serialize>>
-    )
+    (Container))
 
   (define-object (Textual)::Tile
     <<Textual--contents>>
@@ -9873,6 +10069,12 @@ As to the main part of the stub, it is defined as follows:
     <<Textual--serialization>>)
 
   <<TextualSubclasses--definitions>>
+
+  (define-object (ExpressionComment expression::Tile)::Tile
+    <<ExpressionComment--rendering>>
+    <<ExpressionComment--navigation>>
+    <<ExpressionComment--editing>>
+    <<ExpressionComment--serialization>>)
 
   <<Edit--operations>>
 
@@ -9941,7 +10143,7 @@ As to the main part of the stub, it is defined as follows:
 
   (let ((editor ::GRASP-Editor (GRASP-Editor)))
     (call-with-input-string "
-  (define (! n) ; int to int
+  (define #;(! n) ; int to int
   (if (is n <= 1)
      1           
    (* n (! (- n 1)))))
@@ -10134,6 +10336,12 @@ typically delegates the decision to its children:
           (#|{([|#(#\} #\] #\))
            (cursor:unnest-right!)
            #!null)
+          ((#\;)
+           (match (cursor:target/at -2)
+             (comment::ExpressionComment
+              (Unwrap ExpressionComment (copy cursor)))
+             (_
+              (Wrap ExpressionComment (copy cursor)))))
           (else
            (if (= tip 0)
                (cursor:primitive-advance!)
@@ -10189,11 +10397,50 @@ typically delegates the decision to its children:
     (define-internal (perform! document ::Element)::Edit
       (let* ((at ::Cursor (copy cursor))
              (top ::int (at:pop!))
-             (parent ::Comb (at:target))
-             (target ::Element (parent:get (- top 1))))
+             (parent ::Container (at:target))
+             (target ::Element (parent:element-at top)))
         (assert (old-expression:congruent-with? target))
         (parent:put! (- top 1) new-expression)
         (Replace new-expression old-expression cursor))))
+
+  (define-object (Wrap ClassConstructor ::Class
+                       cursor ::Cursor)
+    ::Edit
+    (define-internal (position)::Cursor
+      cursor)
+
+    (define-internal (perform! document ::Element)::Edit
+      (let* ((cursor ::Cursor (copy cursor))
+             (tip ::int (cursor:pop!))
+             (top ::int (cursor:pop!))
+             (parent ::Container (as Container (cursor:target)))
+             (target ::Element (parent:element-at top))
+             (wrapped ::Tile (ClassConstructor target)))
+        (parent:put! (- top 1) wrapped)
+        (cursor:push! top)
+        (cursor:push! 0)
+        (cursor:push! tip)
+        (Unwrap ClassConstructor cursor)))
+    )
+
+  (define-object (Unwrap ClassConstructor ::Class
+                         cursor ::Cursor)
+    ::Edit
+    (define-internal (position)::Cursor
+      cursor)
+
+    (define-internal (perform! document ::Element)::Edit
+      (let* ((cursor ::Cursor (copy cursor))
+             (tip ::int (cursor:pop!))
+             (top ::int (cursor:pop!))
+             (pit ::int (cursor:pop!))
+             (grandpa ::Container (as Container (cursor:target)))
+             (parent ::Element (grandpa:element-at pit))
+             (target ::Element (parent:element-at top)))
+        (grandpa:put! (- pit 1) target)
+        (cursor:push! pit)
+        (cursor:push! tip)
+        (Wrap ClassConstructor cursor))))
 
 #+END_SRC
 
@@ -10442,31 +10689,37 @@ with an empty ~BlockComment~:
     (let ((cursor ::Cursor (current-cursor))
           (document ::Element (current-document)))
       (case c
-       ((#\space #\newline)
-        (match (cursor:top)
-          (0
-           (cursor:primitive-retreat!)
-           (document:insert-character c))
-          (,(self last-index)
-           (cursor:primitive-advance!)
-           (document:insert-character c))
-          (n
-           (let ((space ::Space (Space)))
-             (space:add c)
-             (SplitElement space (copy cursor))))))
-       ((#\|)
-        (if (string=? builder "#")
-          (let ((cursor ::Cursor (copy cursor)))
-            (cursor:pop!)
-            (Replace (this) (BlockComment) cursor))
-          #!null))
+        ((#\;)
+         (match (cursor:target/at -2)
+           (comment::ExpressionComment
+            (Unwrap ExpressionComment (copy cursor)))
+           (_
+            (Wrap ExpressionComment (copy cursor)))))
+        ((#\space #\newline)
+         (match (cursor:top)
+           (0
+            (cursor:primitive-retreat!)
+            (document:insert-character c))
+           (,(self last-index)
+            (cursor:primitive-advance!)
+            (document:insert-character c))
+           (n
+            (let ((space ::Space (Space)))
+              (space:add c)
+              (SplitElement space (copy cursor))))))
+        ((#\|)
+         (if (string=? builder "#")
+             (let ((cursor ::Cursor (copy cursor)))
+               (cursor:pop!)
+               (Replace (this) (BlockComment) cursor))
+             #!null))
 
-       (#|({(|# (#\] #\) #\})
-        (cursor:unnest-right!)
-        #!null)
-       ((#\; #\| #\{ #\( #\[ #;#\] #\" #|"|#) #!null)
-       (else
-        (super insert-character c)))))
+        (#|({(|# (#\] #\) #\})
+                 (cursor:unnest-right!)
+                 #!null)
+        ((#\| #\{ #\( #\[ #;#\] #\" #|"|#) #!null)
+        (else
+         (super insert-character c)))))
 
 #+END_SRC
 
@@ -10538,6 +10791,18 @@ So we're now mainly concerned with merely /issuing/ some of
 the existing ~Edit~ operations. We previously required that
 all instances of ~Element~ provide the ~insert-character~
 method, which accepted a character as its argument. 
+
+***** Into ~ExpressionComment~
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--editing :noweb no-export
+  (define (insert-character c)::(maybe Edit)
+    #!null)
+
+  (define (congruent-with? another::Element)::boolean
+    (given ((another ::ExpressionComment))
+      (expression:congruent-with? another:expression)))
+
+#+END_SRC
 
 **** Deleting characters
 
@@ -10665,6 +10930,15 @@ elements inside of ~Comb~:
         (target:delete-character)))))
 
 #+END_SRC
+
+***** From ~ExpressionComment~
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--editing :noweb no-export
+  (define (delete-character)::(maybe Edit)
+    #!null)
+
+#+END_SRC
+
 
 **** Tracking history
 
@@ -10927,8 +11201,6 @@ to out document model, which consists of the
   (import (painter interface))
   (import (utils debug))
 
-  <<GRASP-ontology>>
-
   (define-parameter (current-document)::Element
     #!null)
 
@@ -10941,6 +11213,8 @@ to out document model, which consists of the
     <<Element--remaining-methods>>
     )
 
+  <<GRASP-ontology>>
+  
   <<Edit-interface>>
 
   (define-interface Tile (Element)
@@ -10979,7 +11253,7 @@ to out document model, which consists of the
     <<Comb--editing>>
     <<Comb--serialize>>
     <<Comb--remaining-methods>>
-    )
+    (Container))
 
   (define-object (Textual)::Tile
     <<Textual--contents>>
@@ -10991,6 +11265,13 @@ to out document model, which consists of the
     )
 
   <<TextualSubclasses--definitions>>
+
+  (define-object (ExpressionComment expression::Tile)::Tile
+    <<ExpressionComment--rendering>>
+    <<ExpressionComment--navigation>>
+    <<ExpressionComment--editing>>
+    <<ExpressionComment--serialization>>
+    <<ExpressionComment--remaining-methods>>)
 
   (define-object (Document)
     <<Document--definition>>
@@ -11263,10 +11544,10 @@ elements (by dragging their right parentheses).
 **** Selecting ~Element~ based on coordinates
 
 The support for pointing devices needs to be added in a few
-places. First and foremost, every ~Element~ needs to be able
+places. First and foremost, every ~Tile~ needs to be able
 to provide a method that takes screen coordinates and a path
-to that element,, and possibly returns the extended path
-that leads to its child element that is marked by those
+to that element, and possibly returns the extended path that
+leads to its child element that is marked by those
 coordinates:
 
 #+BEGIN_SRC scheme :noweb-ref Tile--remaining-methods :noweb no-export
@@ -11275,7 +11556,7 @@ coordinates:
 #+END_SRC
 
 Of course, we need to provide implementations of this method
-for all kinds of ~Element~-s.
+for all kinds of ~Tile~-s.
 
 In case of ~Textual~ elements, we need to go through all the
 lines (to sum all of the preceding characters) and when we
@@ -11318,15 +11599,11 @@ earlier):
 
 #+END_SRC
 
-The case of ~Space~-s is very similar, although there are
-some significant differences. For one, a ~Space~ is not a
-~Tile~, so it do it doesn't have any definite width or
-height.
-
 
 In the case of ~Comb~, we need to check whether the pointer
 position is at either of its parentheses, and otherwise we
-need to check every element inside.
+need to check every element inside. (A ~Comb~ can return a
+cursor pointing to some of its spaces.)
 
 #+BEGIN_SRC scheme :noweb-ref Comb--remaining-methods :noweb no-export
   (define (cursor-under* x ::real y ::real path ::Cursor)
@@ -11502,6 +11779,17 @@ result):
                      (self cursor-under* x y (Cursor))))
       (cursor:canonicalize!)
       (values cursor x* y*)))
+#+END_SRC
+
+Lastly, in case of ~ExpressionComment~ we simply delegate
+the invocation to its ~expression~:
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--remaining-methods
+  (define (cursor-under* x::real y::real cursor::Cursor)
+    ::(maybe (Values Cursor real real))
+    (cursor:push! 0)
+    (expression:cursor-under* x y cursor))
+
 #+END_SRC
 
 **** Vertical cursor movement
@@ -12468,7 +12756,6 @@ to be available in every ~Tile~:
   (can-be-dragged-from? x::real y::real)::boolean
 #+END_SRC
 
-
 Both ~Textual~ tiles and ~Comb~instances, should be movable
 from the left or upper part of their frame:
 
@@ -12500,6 +12787,15 @@ can be moved from any point except the frame:
            (is border-height <= y < (- (self height)
                                        border-height)))))
 #+END_SRC
+
+The case of ~ExpressionComment~ is irrelevant, because it's never in
+the final position of any cursor.
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--remaining-methods :noweb no-export
+  (define (can-be-dragged-from? x::real y::real)::boolean
+    #false)
+#+END_SRC
+
 
 One thing that is left to explain is what it means to be
 ~DraggingTile~. And as the ~drag-from~ method requires,
@@ -12620,13 +12916,24 @@ elements and append their content:
 
 #+END_SRC
 
-The only exception is the case of atoms, which do not accept anything:
+The only exception is the case of atoms, which do not accept
+anything:
 
 #+BEGIN_SRC scheme :noweb-ref Atom--remaining-methods :noweb no-export
   (define (accept another::Tile cursor::Cursor)::(maybe Edit)
     #!null)
 
 #+END_SRC
+
+When it comes to ~ExpressionComment~, it cannot be selected
+using any cursor, so its implementation is mostly irrelevant.
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--remaining-methods :noweb no-export
+  (define (accept another::Tile cursor::Cursor)::(maybe Edit)
+    #!null)
+
+#+END_SRC
+
 
 Now, the most involved part of ~Move~ is its ~drop!~ method,
 which needs to consider whether the target is a ~Space~
