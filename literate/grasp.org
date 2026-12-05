@@ -6056,13 +6056,6 @@ that track history, which are going to be elaborated later.
   
 #+END_SRC
 
-We consider ~Comb~ to be a ~Container~:
-
-#+BEGIN_SRC scheme :noweb-ref GRASP-ontology :noweb no-export
-  (define-internal-interface Container (Element)
-    (put! index::int element::Element)::void)
-#+END_SRC
-
 
 ***** Testing the collection operations of ~Comb~
 
@@ -6318,7 +6311,7 @@ given nesting level in the document.
     (delegate (empty?)::boolean indices)
 
     (define-internal (clear!)::void
-      <<Cursor-modifed!>>
+      <<Cursor-modified!>>
       (indices:clear!))
 
     (delegate (toString)::String indices)
@@ -7125,9 +7118,7 @@ defined):
 
 #+BEGIN_SRC scheme :noweb-ref ExpressionComment--rendering :noweb no-export
   (define (render! path::Cursor)::void
-    (path:push! 0)
-    (painter:with-comment (lambda () (expression:render! path)))
-    (path:pop!))
+    (painter:with-comment (lambda () (expression:render! path))))
 
   (define (width)::real
     (expression:width))
@@ -7234,16 +7225,6 @@ is as simple as prepending ~#;~ to the ~expression~'s serialization:
 
 #+END_SRC
 
-Lastly, ~ExpressionComment~ is also a ~Container~ (that must
-contain a single element, namely -- ~expression~):
-
-#+BEGIN_SRC scheme :noweb-ref ExpressionComment-Container-methods :noweb no-export
-  (define (put! index::int element::Element)::void
-    (assert (is element instance? Tile))
-    (set! expression (as Tile element)))
-
-#+END_SRC
-
 **** Parsing
 
 Equipped in a set of primitive ~Textual~ elements, we can
@@ -7343,8 +7324,7 @@ We can now test the simplified parser on sample data:
   (define-object (Comb)::Tile::Iterable
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
-    <<Comb--rendering>>
-    (Container))
+    <<Comb--rendering>>)
 
   (define-object (Textual)::Tile
     <<Textual--contents>>
@@ -7836,8 +7816,7 @@ class that will be elaborated in the future.
   (define-object (Comb)::Tile::Iterable
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
-    <<Comb--rendering>>
-    (Container))
+    <<Comb--rendering>>)
 
   (define-object (Textual)::Tile
     (define (delimiter)::Char #\" #|"|#)
@@ -8396,13 +8375,16 @@ commented ~expression~, and we only have one index.
 
 #+BEGIN_SRC scheme :noweb-ref ExpressionComment--navigation :noweb no-export
   (define (element-at index ::int)::Element
-    expression)
+    (let ((target (expression:element-at index)))
+      (if (eq? target expression)
+          (this)
+          target)))
 
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref ExpressionComment--navigation :noweb no-export
   (define (last-index)::int
-    0)
+    (expression:last-index))
 
 #+END_SRC
 
@@ -8574,7 +8556,7 @@ adjacent ~Space~:
 
 #+BEGIN_SRC scheme :noweb-ref ExpressionComment--navigation :noweb no-export
   (define (canonical-at? index ::int)::boolean
-    #true)
+    (expression:canonical-at? index))
 
 #+END_SRC
 
@@ -8587,9 +8569,10 @@ skipping it would leave the atom unreachable):
 
 #+BEGIN_SRC scheme :noweb-ref Atom--navigation :noweb no-export
   (define (canonical-at? index ::int)::boolean
-    (let ((last ::int (self last-index)))
+    (is index > 0)
+    #;(let ((last ::int (self last-index)))
       (or (= last 0)
-          (is 0 < index < last)))) ;>>
+          (is 0 < index < last))))
 
 #+END_SRC
 
@@ -9293,8 +9276,7 @@ keys (for moving the cursor left and right), and to the
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
     <<Comb--rendering>>
-    <<Comb--navigation>>
-    (Container))
+    <<Comb--navigation>>)
 
   (define-object (Textual)::Tile
     <<Textual--contents>>
@@ -10058,8 +10040,7 @@ As to the main part of the stub, it is defined as follows:
     <<Comb--extract!>>
     <<Comb--splice!>>
     <<Comb--editing>>
-    <<Comb--serialize>>
-    (Container))
+    <<Comb--serialize>>)
 
   (define-object (Textual)::Tile
     <<Textual--contents>>
@@ -10074,7 +10055,7 @@ As to the main part of the stub, it is defined as follows:
     <<ExpressionComment--rendering>>
     <<ExpressionComment--navigation>>
     <<ExpressionComment--editing>>
-    <<ExpressionComment--serialization>>)
+    <<ExpressionComment--serialization>>>>)
 
   <<Edit--operations>>
 
@@ -10397,7 +10378,7 @@ typically delegates the decision to its children:
     (define-internal (perform! document ::Element)::Edit
       (let* ((at ::Cursor (copy cursor))
              (top ::int (at:pop!))
-             (parent ::Container (at:target))
+             (parent ::Comb (at:target))
              (target ::Element (parent:element-at top)))
         (assert (old-expression:congruent-with? target))
         (parent:put! (- top 1) new-expression)
@@ -10413,7 +10394,7 @@ typically delegates the decision to its children:
       (let* ((cursor ::Cursor (copy cursor))
              (tip ::int (cursor:pop!))
              (top ::int (cursor:pop!))
-             (parent ::Container (as Container (cursor:target)))
+             (parent ::Comb (as Comb (cursor:target)))
              (target ::Element (parent:element-at top))
              (wrapped ::Tile (ClassConstructor target)))
         (parent:put! (- top 1) wrapped)
@@ -10434,7 +10415,7 @@ typically delegates the decision to its children:
              (tip ::int (cursor:pop!))
              (top ::int (cursor:pop!))
              (pit ::int (cursor:pop!))
-             (grandpa ::Container (as Container (cursor:target)))
+             (grandpa ::Comb (as Comb (cursor:target)))
              (parent ::Element (grandpa:element-at pit))
              (target ::Element (parent:element-at top)))
         (grandpa:put! (- pit 1) target)
@@ -10796,7 +10777,7 @@ method, which accepted a character as its argument.
 
 #+BEGIN_SRC scheme :noweb-ref ExpressionComment--editing :noweb no-export
   (define (insert-character c)::(maybe Edit)
-    #!null)
+    (expression:insert-character c))
 
   (define (congruent-with? another::Element)::boolean
     (given ((another ::ExpressionComment))
@@ -10935,7 +10916,7 @@ elements inside of ~Comb~:
 
 #+BEGIN_SRC scheme :noweb-ref ExpressionComment--editing :noweb no-export
   (define (delete-character)::(maybe Edit)
-    #!null)
+    (expression:delete-character))
 
 #+END_SRC
 
@@ -11252,8 +11233,7 @@ to out document model, which consists of the
     <<Comb--splice!>>
     <<Comb--editing>>
     <<Comb--serialize>>
-    <<Comb--remaining-methods>>
-    (Container))
+    <<Comb--remaining-methods>>)
 
   (define-object (Textual)::Tile
     <<Textual--contents>>
@@ -11271,7 +11251,8 @@ to out document model, which consists of the
     <<ExpressionComment--navigation>>
     <<ExpressionComment--editing>>
     <<ExpressionComment--serialization>>
-    <<ExpressionComment--remaining-methods>>)
+    <<ExpressionComment--remaining-methods>>
+    )
 
   (define-object (Document)
     <<Document--definition>>
@@ -11784,10 +11765,9 @@ result):
 Lastly, in case of ~ExpressionComment~ we simply delegate
 the invocation to its ~expression~:
 
-#+BEGIN_SRC scheme :noweb-ref ExpressionComment--remaining-methods
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--remaining-methods :noweb no-export
   (define (cursor-under* x::real y::real cursor::Cursor)
     ::(maybe (Values Cursor real real))
-    (cursor:push! 0)
     (expression:cursor-under* x y cursor))
 
 #+END_SRC
