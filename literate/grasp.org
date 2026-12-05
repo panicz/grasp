@@ -10323,7 +10323,7 @@ it to be wrapped in ~ExpressionComment~
            (cursor:unnest-right!)
            #!null)
           ((#\;)
-  	 (Wrap ExpressionComment (copy cursor)))
+         (Wrap ExpressionComment (copy cursor)))
           (else
            (if (= tip 0)
                (cursor:primitive-advance!)
@@ -10374,7 +10374,7 @@ to ~unwrap~ them:
   (define-interface Wrapping (Element)
     (unwrap)::Element)
 
-  (define-private (unwrap element::Element)::Element
+  (define (unwrap element::Element)::Element
     (match element
       (wrapping::Wrapping
        (unwrap (wrapping:unwrap)))
@@ -10424,25 +10424,23 @@ and its implementation of ~unwrap~ is rather trivial:
 
     (define-internal (perform! document ::Element)::Edit
       (let* ((parent ::Comb (as Comb (unwrap (cursor:target/at -2))))
-  	   (top ::int (cursor:top))
+             (top ::int (cursor:get -2))
              (target ::Element (parent:element-at top))
              (wrapped ::Tile (ClassConstructor target)))
         (parent:put! (- top 1) wrapped)
-        (Unwrap ClassConstructor cursor)))
-    )
+        (Unwrap cursor))))
 
-  (define-object (Unwrap ClassConstructor ::Class
-                         cursor ::Cursor)
+  (define-object (Unwrap cursor ::Cursor)
     ::Edit
     (define-internal (position)::Cursor
       cursor)
 
     (define-internal (perform! document ::Element)::Edit
       (let* ((parent ::Comb (as Comb (unwrap (cursor:target/at -2))))
-  	   (top ::int (cursor:top))
+             (top ::int (cursor:get -2))
              (target ::Element (parent:element-at top)))
-        (grandpa:put! (- top 1) (unwrap target))
-        (Wrap ClassConstructor cursor))))
+        (parent:put! (- top 1) (unwrap target))
+        (Wrap (target:getClass) cursor))))
 
 #+END_SRC
 
@@ -10453,10 +10451,19 @@ and its implementation of ~unwrap~ is rather trivial:
   (define (insert-character c)::(maybe Edit)
     (case c
       ((#\;)
-       (Unwrap ExpressionComment (copy cursor)))
+       (Unwrap (copy (current-cursor))))
       (else
        (expression:insert-character c))))
 
+  (define (clone) 
+    (let ((copied ::ExpressionComment
+                  (invoke-special
+                   java.lang.Object
+                   (this)
+                   'clone)))
+      (set! copied:expression (as Tile (copy expression)))
+      copied))
+  
   (define (congruent-with? another::Element)::boolean
     (given ((another ::ExpressionComment))
       (expression:congruent-with? another:expression)))
@@ -10494,7 +10501,7 @@ in particular for ~Space~:
          #!null)
         (else
          (let* ((document ::Element (current-document))
-                (parent ::Comb (cursor:target/at -2))
+                (parent ::Comb (unwrap (cursor:target/at -2)))
                 (tip ::int (cursor:top))
                 (top ::int (cursor:get -2)))
            (cond
@@ -10633,7 +10640,7 @@ are obviously going to refer to the methods ~splice!~ and
       (let* ((cursor ::Cursor (copy cursor))
              (tip ::int (cursor:pop!))
              (top ::int (cursor:pop!))
-             (parent ::Comb (as Comb (cursor:target)))
+             (parent ::Comb (as Comb (unwrap (cursor:target))))
              (last-space ::Space (as Space (last elements:spaces)))
              (last-tile-index ::int (+ top (elements:size) -2)))
         (parent:splice! (copy elements) (- top 1) tip)
@@ -10653,7 +10660,7 @@ are obviously going to refer to the methods ~splice!~ and
       (let* ((cursor ::Cursor (copy cursor))
              (_ ::int (cursor:pop!))
              (end ::int (+ (cursor:pop!) 1))
-             (parent ::Comb (as Comb (cursor:target)))
+             (parent ::Comb (as Comb (unwrap (cursor:target))))
              (last-space ::Space (as Space (last elements:spaces)))
              (first-space ::Space (as Space (elements:get 0)))
              (sub-end ::int (last-space:last-index))
@@ -10712,7 +10719,7 @@ with an empty ~BlockComment~:
         ((#\;)
          (match (cursor:target/at -2)
            (comment::ExpressionComment
-            (Unwrap ExpressionComment (copy cursor)))
+            (Unwrap (copy cursor)))
            (_
             (Wrap ExpressionComment (copy cursor)))))
         ((#\space #\newline)
@@ -10756,7 +10763,7 @@ and its inverse, ~MergeElements~:
       (let* ((cursor ::Cursor (copy cursor))
              (tip ::int (cursor:pop!))
              (top ::int (cursor:pop!))
-             (parent ::Comb (cursor:target))
+             (parent ::Comb (unwrap (cursor:target)))
              (target ::Textual (parent:element-at top))
              (suffix ::Textual (target:split-at! tip)))
         (parent:splice! (Comb space suffix) top 0)
@@ -10773,7 +10780,7 @@ and its inverse, ~MergeElements~:
       (let* ((cursor ::Cursor (copy cursor))
              (tip ::int (cursor:pop!))
              (top ::int (cursor:pop!))
-             (parent ::Comb (cursor:target))
+             (parent ::Comb (unwrap (cursor:target)))
              (left ::Textual (parent:element-at (- top 1)))
              (space* ::Space (parent:element-at top)))
         (assert (space:congruent-with? space*))
@@ -10789,6 +10796,8 @@ and its inverse, ~MergeElements~:
           (SplitElement #;with space cursor)))))
 
 #+END_SRC
+
+***** Character inserion summary
 
 At this point, we're equipped with a fairly satisfactory
 model for navigating the document and inserting data.  It is
@@ -10894,7 +10903,7 @@ atoms (because then those atoms need to be merged).
         (document:delete-character))
 
        ((given* ((1 (last-index))
-                 (parent ::Comb (cursor:target/at -2))
+                 (parent ::Comb (unwrap (cursor:target/at -2)))
                  (top ::int (cursor:get -2))
                  (left ::Atom (parent:element-at (- top 1)))
                  (right ::Atom (parent:element-at (+ top 1)))))
@@ -10902,7 +10911,7 @@ atoms (because then those atoms need to be merged).
 
        (else
         (given* ((index offset (fragment-index+offset tip))
-                 (parent ::Comb (cursor:target/at -2))
+                 (parent ::Comb (unwrap (cursor:target/at -2)))
                  (top ::int (cursor:get -2))
                  (previous ::Tile (parent:element-at (- top 1)))
                  (fragment (fragments index)))
@@ -11273,7 +11282,8 @@ to out document model, which consists of the
 
   <<TextualSubclasses--definitions>>
 
-  (define-object (ExpressionComment expression::Tile)::Tile
+  (define-object (ExpressionComment expression::Tile)
+    ::Tile <<ExpressionComment--interfaces>>
     <<ExpressionComment--rendering>>
     <<ExpressionComment--navigation>>
     <<ExpressionComment--editing>>
@@ -12456,7 +12466,7 @@ scaffolding:
              ((is (cursor:size) >= 2))
              (tip ::int (cursor:top))
              (top ::int (cursor:get -2))
-             (parent ::Tile (cursor:target/at -2))
+             (parent ::Tile (unwrap (cursor:target/at -2)))
              (target ::Tile (parent:element-at top)))
       (cond
        <<GRASP-Editor--drag-from-dispatch>>
@@ -12471,11 +12481,11 @@ Now, the simplest case to handle is when we press on a
 ~Resizable~ ~Tile~
 
 #+BEGIN_SRC scheme :noweb-ref GRASP-Editor--drag-from-dispatch :noweb no-export
-  ((given ((target ::Resizable)
+  ((given ((resizable ::Resizable (unwrap target))
            (anchor ::ResizeAnchor
-                   (target:resize-anchor x0 y0)))
-     (Resize target cursor
-             (target:width) (target:height) anchor)))
+                   (resizable:resize-anchor x0 y0)))
+     (Resize resizable cursor
+             (resizable:width) (resizable:height) anchor)))
 #+END_SRC
 
 where ~Resize~ is a ~Drag~ whose ~move!~ method invokes 
@@ -12609,7 +12619,7 @@ mimic the structure of the ~Comb~, or more specifically
       (let* ((restored ::Cursor (copy cursor))
              (tip ::int (restored:pop!))
              (top ::int (restored:pop!))
-             (parent ::Comb (restored:target))
+             (parent ::Comb (unwrap (restored:target)))
              (target ::Comb (as Comb (parent:element-at top)))
              (original-spaces ::(ListOf Space)
                               (target:clone-spaces)))
@@ -12617,7 +12627,7 @@ mimic the structure of the ~Comb~, or more specifically
         (restored:push! (min (target:last-index) tip))
         (assign-spaces! target:spaces final-spaces)
         (ResizeComb restored original-spaces))))
-  
+
 #+END_SRC
 
 where ~assign-spaces~ is a private procedure defined in the
@@ -12795,12 +12805,13 @@ can be moved from any point except the frame:
                                        border-height)))))
 #+END_SRC
 
-The case of ~ExpressionComment~ is irrelevant, because it's never in
-the final position of any cursor.
+When it comes to ~ExpressionComment~, it also delegates
+the invocation to its ~expression~:
 
 #+BEGIN_SRC scheme :noweb-ref ExpressionComment--remaining-methods :noweb no-export
   (define (can-be-dragged-from? x::real y::real)::boolean
-    #false)
+    (expression:can-be-dragged-from? x y))
+  
 #+END_SRC
 
 
