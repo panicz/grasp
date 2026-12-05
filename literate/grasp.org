@@ -8370,8 +8370,8 @@ we count from 0):
 
 **** Cursor-related operations in ~ExpressionComment~
 
-In case of ~ExpressionComment~ we always return the
-commented ~expression~, and we only have one index.
+In case of ~ExpressionComment~ we behave as a proxy of the
+commented expression.
 
 #+BEGIN_SRC scheme :noweb-ref ExpressionComment--navigation :noweb no-export
   (define (element-at index ::int)::Element
@@ -10051,11 +10051,13 @@ As to the main part of the stub, it is defined as follows:
 
   <<TextualSubclasses--definitions>>
 
-  (define-object (ExpressionComment expression::Tile)::Tile
+  (define-object (ExpressionComment expression::Tile)
+    ::Tile <<ExpressionComment--interfaces>>
     <<ExpressionComment--rendering>>
     <<ExpressionComment--navigation>>
     <<ExpressionComment--editing>>
-    <<ExpressionComment--serialization>>>>)
+    <<ExpressionComment--serialization>>
+    )
 
   <<Edit--operations>>
 
@@ -10303,7 +10305,10 @@ completeness we also need to define its inverse, ~EraseCharacters~:
 ***** Into ~Comb~
 
 The implementation of ~insert-character~ for ~Comb~
-typically delegates the decision to its children:
+typically delegates the decision to its children.
+
+The exception is the ~;~ character, which causes
+it to be wrapped in ~ExpressionComment~
 
 #+BEGIN_SRC scheme :noweb-ref Comb--editing :noweb no-export
   (define (insert-character c)::(maybe Edit)
@@ -10318,11 +10323,7 @@ typically delegates the decision to its children:
            (cursor:unnest-right!)
            #!null)
           ((#\;)
-           (match (cursor:target/at -2)
-             (comment::ExpressionComment
-              (Unwrap ExpressionComment (copy cursor)))
-             (_
-              (Wrap ExpressionComment (copy cursor)))))
+  	 (Wrap ExpressionComment (copy cursor)))
           (else
            (if (= tip 0)
                (cursor:primitive-advance!)
@@ -10362,8 +10363,39 @@ typically delegates the decision to its children:
   (define (unnest-right!)::void
     (unnest-right-in! (current-document)))
   
-  
 #+END_SRC
+
+Note that in order to be able to handle expressions that are
+inside ~ExpressionComment~ -- especially when they wrap a
+~Comb~ that can contain other elements -- we need to be able
+to ~unwrap~ them:
+
+#+BEGIN_SRC scheme :noweb-ref GRASP-ontology :noweb no-export
+  (define-interface Wrapping (Element)
+    (unwrap)::Element)
+
+  (define-private (unwrap element::Element)::Element
+    (match element
+      (wrapping::Wrapping
+       (unwrap (wrapping:unwrap)))
+      (_
+       element)))
+#+END_SRC
+
+Of course, ~ExpressionComment~ is ~Wrapping~:
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--interfaces :noweb no-export
+  ::Wrapping
+#+END_SRC
+
+and its implementation of ~unwrap~ is rather trivial:
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--editing :noweb no-export
+  (define (unwrap)::Element
+    expression)
+
+#+END_SRC
+
 
 #+BEGIN_SRC scheme :noweb-ref Edit--operations :noweb no-export
   (define-object (Replace old-expression ::Tile
@@ -10378,7 +10410,7 @@ typically delegates the decision to its children:
     (define-internal (perform! document ::Element)::Edit
       (let* ((at ::Cursor (copy cursor))
              (top ::int (at:pop!))
-             (parent ::Comb (at:target))
+             (parent ::Comb (unwrap (at:target)))
              (target ::Element (parent:element-at top)))
         (assert (old-expression:congruent-with? target))
         (parent:put! (- top 1) new-expression)
@@ -10391,16 +10423,11 @@ typically delegates the decision to its children:
       cursor)
 
     (define-internal (perform! document ::Element)::Edit
-      (let* ((cursor ::Cursor (copy cursor))
-             (tip ::int (cursor:pop!))
-             (top ::int (cursor:pop!))
-             (parent ::Comb (as Comb (cursor:target)))
+      (let* ((parent ::Comb (as Comb (unwrap (cursor:target/at -2))))
+  	   (top ::int (cursor:top))
              (target ::Element (parent:element-at top))
              (wrapped ::Tile (ClassConstructor target)))
         (parent:put! (- top 1) wrapped)
-        (cursor:push! top)
-        (cursor:push! 0)
-        (cursor:push! tip)
         (Unwrap ClassConstructor cursor)))
     )
 
@@ -10411,19 +10438,31 @@ typically delegates the decision to its children:
       cursor)
 
     (define-internal (perform! document ::Element)::Edit
-      (let* ((cursor ::Cursor (copy cursor))
-             (tip ::int (cursor:pop!))
-             (top ::int (cursor:pop!))
-             (pit ::int (cursor:pop!))
-             (grandpa ::Comb (as Comb (cursor:target)))
-             (parent ::Element (grandpa:element-at pit))
+      (let* ((parent ::Comb (as Comb (unwrap (cursor:target/at -2))))
+  	   (top ::int (cursor:top))
              (target ::Element (parent:element-at top)))
-        (grandpa:put! (- pit 1) target)
-        (cursor:push! pit)
-        (cursor:push! tip)
+        (grandpa:put! (- top 1) (unwrap target))
         (Wrap ClassConstructor cursor))))
 
 #+END_SRC
+
+
+***** Into ~ExpressionComment~
+
+#+BEGIN_SRC scheme :noweb-ref ExpressionComment--editing :noweb no-export
+  (define (insert-character c)::(maybe Edit)
+    (case c
+      ((#\;)
+       (Unwrap ExpressionComment (copy cursor)))
+      (else
+       (expression:insert-character c))))
+
+  (define (congruent-with? another::Element)::boolean
+    (given ((another ::ExpressionComment))
+      (expression:congruent-with? another:expression)))
+
+#+END_SRC
+
 
 ***** Into ~Space~
 
@@ -10772,18 +10811,6 @@ So we're now mainly concerned with merely /issuing/ some of
 the existing ~Edit~ operations. We previously required that
 all instances of ~Element~ provide the ~insert-character~
 method, which accepted a character as its argument. 
-
-***** Into ~ExpressionComment~
-
-#+BEGIN_SRC scheme :noweb-ref ExpressionComment--editing :noweb no-export
-  (define (insert-character c)::(maybe Edit)
-    (expression:insert-character c))
-
-  (define (congruent-with? another::Element)::boolean
-    (given ((another ::ExpressionComment))
-      (expression:congruent-with? another:expression)))
-
-#+END_SRC
 
 **** Deleting characters
 
