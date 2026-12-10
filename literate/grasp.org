@@ -5573,9 +5573,9 @@ unremarkable. However, in the future we might extend the
 font rendering capabilities to Figlet fonts, but if it
 happens, this section will most certainly be updated.
 
-#+NAME: BasicTextPainterFont--object-definition
+#+NAME: TextPainterFont--object-definition
 #+BEGIN_SRC scheme :tangle no
-  (define-object (BasicTextPainterFont)::FontProxy
+  (define-object (TextPainterFont)::FontProxy
     (define (height)::real 1))
 
 #+END_SRC
@@ -5588,8 +5588,8 @@ It also provides a meaningful implementation of the
 ~toString~ method, which simply dumps the content of the
 buffer to a string.
 
-#+BEGIN_SRC scheme :tangle no :noweb-ref BasicTextPainter--body :noweb no-export
-  (define-private basic-font ::FontProxy (BasicTextPainterFont))
+#+BEGIN_SRC scheme :tangle no :noweb-ref TextPainter--body :noweb no-export
+  (define-private basic-font ::FontProxy (TextPainterFont))
 
   (define (atom-font)::FontProxy basic-font)
   (define (text-font)::FontProxy basic-font)
@@ -5702,10 +5702,10 @@ recommend reading it.
   (define-object (CharPainter)::Painter
     <<CharPainter--body>>)
 
-  <<BasicTextPainterFont--object-definition>>
+  <<TextPainterFont--object-definition>>
 
   (define-object (TextPainter)::Painter
-    <<BasicTextPainter--body>>
+    <<TextPainter--body>>
     (CharPainter))
 
 #+END_SRC
@@ -7142,7 +7142,7 @@ We use two of them, because comments can be nested, and we
 need to be able to distinguish between them (we could use
 more if we wanted to).
 
-#+BEGIN_SRC scheme :noweb-ref BasicTextPainter--body :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref TextPainter--body :noweb no-export
   (define-private comment-modifier ::(maybe Char) #!null)
   (define-private comment-level ::int 0)
 
@@ -7161,7 +7161,7 @@ more if we wanted to).
 We're going to provide a ~mapping~ between buffer index
 positions and appropriate combining characters
 
-#+BEGIN_SRC scheme :noweb-ref BasicTextPainter--body :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref TextPainter--body :noweb no-export
   (define unicode-modifier ::(!maps (pair) to: (maybe Char))
     (mapping (position ::pair)::Char #!null))
 
@@ -7189,7 +7189,7 @@ the value of ~comment-modifier~ depending on the current
 ~comment-level~, and to similarly modify the lines drawn
 using ~draw-box!~:
 
-#+BEGIN_SRC scheme :noweb-ref BasicTextPainter--body :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref TextPainter--body :noweb no-export
   (define (draw-text! text ::CharSequence font ::FontProxy)::real
     (with ((comment-modifier (modifier-for-current-comment-level)))
       (super draw-text! text font)))
@@ -9882,31 +9882,22 @@ method (and do some bookkeeping around that):
         ;; Customizable Display Editor", section 13
         ;; "The Display Processor")
         (set! (screen-up-to-date?) #t))
-      ;; An exception here must not take the rendering thread down
-      ;; for good: that would leave the editor accepting keys and
-      ;; showing nothing.  This cannot spin, because SCREEN-UP-TO-DATE?
-      ;; has already been set above, so a failed traversal is retried
-      ;; only once the editing thread next clears the flag.
       (safely
        (let ((resize ::TerminalSize (terminal:doResizeIfNecessary)))
          (painter:clear!)
-         ;; the editing thread mutates the document while this one
-         ;; traverses it, so the two must not overlap
          (synchronized application
            (application:render!))
          (if resize
              (terminal:refresh LanternaScreen:RefreshType:COMPLETE)
              (terminal:refresh LanternaScreen:RefreshType:DELTA))))
-      ;; outside SAFELY, which is a TRY-CATCH, so that this stays a
-      ;; tail call rather than growing the stack on every frame
       (loop)))
 
 #+END_SRC
 
 
 We're also going to provide
-~<<TextualSubclasses--definitions>>~, that are a merger
-of ~<<TextualSubclasses--rendering>>~ and
+~<<TextualSubclasses--definitions>>~, that are a merger of
+~<<TextualSubclasses--rendering>>~ and
 ~<<TextualTileSublcasses--serialization>>~:
 
 
@@ -11075,10 +11066,11 @@ developed. We managed to avoid some repetition in typing by
 relying on the literate programming features that come with
 the Emacs org-mode.
 
-However, our tests have gotten quite large at this point:
-~test/interactive/cursor-navigation.scm~ has over 1800
-lines, and ~test/interactive/editing.scm~ -- almost 2500
-lines, and they share a lot of their structure.
+However, this repetition materialized itself in the
+resulting code, and our tests have gotten quite large at
+this point: ~test/interactive/cursor-navigation.scm~ has
+over 1800 lines, and ~test/interactive/editing.scm~ --
+almost 2500 lines, and they share a lot of their structure.
 
 While this is justified from the point of view of
 incremental development, we have now reached the point where
@@ -11175,17 +11167,17 @@ interface:
 
 #+END_SRC
 
-#+BEGIN_SRC scheme :tangle painter/string.scm :mkdirp yes :noweb no-export
+#+BEGIN_SRC scheme :tangle painter/text.scm :mkdirp yes :noweb no-export
   <<header>>
-  (module-name (painter string))
+  (module-name (painter text))
   (import (language-extensions))
   (import (painter interface))
   (import (painter character))
 
-  <<BasicTextPainterFont--object-definition>>
+  <<TextPainterFont--object-definition>>
   
   (define-object (TextPainter)::Painter
-    <<BasicTextPainter--body>>
+    <<TextPainter--body>>
     (CharPainter))
 
 #+END_SRC
@@ -11269,7 +11261,8 @@ to out document model, which consists of the
     <<Comb--splice!>>
     <<Comb--editing>>
     <<Comb--serialize>>
-    <<Comb--remaining-methods>>)
+    <<Comb--remaining-methods>>
+    )
 
   (define-object (Textual)::Tile
     <<Textual--contents>>
@@ -11357,12 +11350,13 @@ one example of this, but we will see some others soon.
 
 #+END_SRC
 
+
 We also define two trivial implementations of the
 ~Interactive~ interface. The protocol is that the return
-value #f means that the event has not been handled, whereas
-#t means that the event was handled. This will become
-significant later, when we start to lay elements over one
-another.
+value ~#f~ means that the event has not been handled,
+whereas ~#t~ means that the event was handled. This will
+become significant later, when we start to lay elements over
+one another.
 
 #+BEGIN_SRC scheme :tangle input/interaction.scm :noweb no-export  
   (define-object (IgnoreInput)::Interactive
@@ -11376,7 +11370,6 @@ another.
     )
 
 #+END_SRC
-
 
 We also need a module to contain the parser and the ~Edit~
 operations:
@@ -13078,9 +13071,50 @@ Finally we can easily explain what ~DraggingTile~ is about:
   (Move target (- x x0) (- y y0) undo)
 #+END_SRC
 
+*** Loading, scrolling, splitting, searching
+
+At this point, we have a fairly capable model to represent
+documents and operations on them. Perhaps it would be
+possible to simplify it or otherwise improve it (and any
+suggestions how to do this would be appreciated), but at the
+moment we will just go with what we have.
+
+We are able to render the documents and edit them using a
+keyboard and a mouse.
+
+And that's all nice, but there are still some seemingly
+crucial things that are missing from our editor. For
+example, it is a bit of a shame that we are only able to
+edit the initial part of the document that fits on the
+screen, but we're unable to scroll down to its bottom parts.
+
+Likewise, it seems that being able to load and save files is
+also a desirable property of an editor. So is the ability to
+work on more than one document at once, which can be
+achieved by splitting the screen into two or more panes.
+
+Lastly, the feature that may seem under-appreciated is the
+ability to do search within the code. Of course, this is a
+very broad topic, and we want to be able to edit files as
+soon as possible, so we will start with a simplified
+solution.
+
+Of the above aspects, namely /scrolling the screen/,
+/loading and saving the files/, /splitting the screen/ and
+/searching/, it seems that the one that can affect most of
+the other ones is /splitting the screen/: when we load a
+document, we need to specify, in which pane should be
+displayed. When we scroll it, we are going to scroll a
+specific pane. When we search, then -- again -- we expect
+the solution to scroll and highlight a particular pane.
 
 
 
+
+
+
+
+#+BEGIN_COMMENT
 java -Dkawa.immediate.shared-loader=true -jar ../libs/kawa.jar test/foo.scm
 #+END_COMMENT
 
