@@ -9984,7 +9984,7 @@ As to the main part of the stub, it is defined as follows:
   (import (utils tcp-output-server))
   (import (utils debug))
   (import (input keyboard))
-  (import (input terminal-keymap))
+  (import (terminal keymap))
 
   <<basic-text-painter>>
 
@@ -11201,9 +11201,9 @@ interface:
 
 #+END_SRC
 
-#+BEGIN_SRC scheme :tangle painter/terminal.scm :mkdirp yes :noweb no-export
+#+BEGIN_SRC scheme :tangle terminal/painter.scm :mkdirp yes :noweb no-export
   <<header>>
-  (module-name (painter terminal))
+  (module-name (terminal painter))
   (import (language-extensions))
   (import (painter interface))
   (import (painter character))
@@ -11533,10 +11533,10 @@ in the terminal:
   (import (language-extensions))
   (import (terminal definitions))
   (import (input keyboard))
-  (import (input terminal-keymap))
+  (import (terminal keymap))
   (import (utils debug))
   (import (painter interface))
-  (import (painter terminal))
+  (import (terminal painter))
   (import (input interaction))
   <<terminal/runner:dependencies>>
 
@@ -11560,7 +11560,7 @@ This allows us to rephrase the test:
   (import (language-extensions))
   (import (terminal definitions))
   (import (painter interface))
-  (import (painter terminal))
+  (import (terminal painter))
   (import (terminal runner))
   (import (input interaction))
   (import (document editor))
@@ -13340,10 +13340,10 @@ required for the project to run.
 
 *** Keyboard initialization of Android client
 
-#+BEGIN_SRC scheme :tangle input/android-keymap.scm :mkdirp yes :noweb no-export
+#+BEGIN_SRC scheme :tangle android/keymap.scm :mkdirp yes :noweb no-export
 
 <<header>>
-(module-name (input android-keymap))
+(module-name (android keymap))
 (import (language-extensions))
 (import (input keyboard))
 
@@ -13829,9 +13829,9 @@ required for the project to run.
 
 *** Keyboard initialization of Terminal client
 
-#+BEGIN_SRC scheme :tangle input/terminal-keymap.scm :mkdirp yes :noweb no-export
+#+BEGIN_SRC scheme :tangle terminal/keymap.scm :mkdirp yes :noweb no-export
   <<header>>
-  (module-name (input terminal-keymap))
+  (module-name (terminal keymap))
   (import (language-extensions))
   (import (terminal definitions))
   (import (input keyboard))
@@ -14147,9 +14147,9 @@ required for the project to run.
 
 *** Keyboard initialization of Desktop client
 
-#+BEGIN_SRC scheme :tangle input/desktop-keymap.scm :mkdirp yes :noweb no-export
+#+BEGIN_SRC scheme :tangle desktop/keymap.scm :mkdirp yes :noweb no-export
   <<header>>
-  (module-name (input desktop-keymap))
+  (module-name (desktop keymap))
   (import (language-extensions))
   (import (input keyboard))
 
