@@ -8259,12 +8259,12 @@ Consequently, an element pointed to by a ~Cursor~ can be
 obtained in the following way:
 
 #+BEGIN_SRC scheme :noweb-ref Cursor--operations :noweb no-export
-  (define-private (target-in root ::Element)::Element
+  (define (target-in root ::Element)::Element
     (for index::int in: (this)
       (set! root (root:element-at index)))
     root)
 
-  (define-private (target-in/at root ::Element limit ::int)::Element
+  (define (target-in/at root ::Element limit ::int)::Element
     (when (is limit < 0)
       (set! limit (max 0 (+ (self size) limit))))
     (set! limit (min (self size) limit))
@@ -8399,7 +8399,7 @@ if each index is within the allowed range of a corresponding
 element:
 
 #+BEGIN_SRC scheme :noweb-ref Cursor--operations :noweb no-export
-  (define-private (valid-in? root ::Element)::boolean
+  (define-internal (valid-in? root ::Element)::boolean
     (escape-with
      return
      (for index::int in: (this)
@@ -8415,7 +8415,7 @@ expanded/) in a document if its two last indices refer
 to the same element:
 
 #+BEGIN_SRC scheme :noweb-ref Cursor--operations :noweb no-export
-  (define-private (final-in? document ::Element)::boolean
+  (define-internal (final-in? document ::Element)::boolean
     (let ((top ::Element document)
           (tip ::Element #!null))
       (for index::int in: (this)
@@ -8439,7 +8439,7 @@ reason, we will be gatheting the entire stack of elements in
 which the target is embedded:
 
 #+BEGIN_SRC scheme :noweb-ref Cursor--operations :noweb no-export
-  (define-private (track-in root ::Element)::(StackListOf Element)
+  (define-internal (track-in root ::Element)::(StackListOf Element)
     (let ((result ::StackList (ArrayStack)))
       (for index::int in: (this)
   	 (result:push! root)
@@ -8524,7 +8524,7 @@ cursor inspect the type of its target, we extend the
 and the cursor simply asks:
 
 #+BEGIN_SRC scheme :noweb-ref Cursor--operations :noweb no-export
-  (define-private (canonical-in? document::Element)::boolean
+  (define (canonical-in? document::Element)::boolean
     (let ((target ::Element (self target-in document)))
       (target:canonical-at? (self top))))
 
@@ -8586,7 +8586,7 @@ up in canonical positions, and then we'll also provide
 the canonical versions:
 
 #+BEGIN_SRC scheme :noweb-ref Cursor--operations :noweb no-export
-  (define-private (primitive-advance-in! document ::Element)::void
+  (define-internal (primitive-advance-in! document ::Element)::void
     (let ((elements ::(StackListOf Element)
                   (track-in document)))
       (assert (= (length elements)
@@ -8604,7 +8604,7 @@ the canonical versions:
              (else
               (loop))))))))
 
-  (define-private (primitive-retreat-in! document ::Element)::void
+  (define-internal (primitive-retreat-in! document ::Element)::void
     (let ((elements ::(StackListOf Element)
                   (track-in document)))
       (assert (= (length elements)
@@ -8622,13 +8622,13 @@ the canonical versions:
              (else
               (loop))))))))
 
-  (define-private (advance-in! document ::Element)::void
+  (define-internal (advance-in! document ::Element)::void
     (let loop ()
       (primitive-advance-in! document)
       (unless (canonical-in? document)
         (loop))))
 
-  (define-private (retreat-in! document ::Element)::void
+  (define-internal (retreat-in! document ::Element)::void
     (let loop ()
       (primitive-retreat-in! document)
       (unless (canonical-in? document)
@@ -9782,34 +9782,34 @@ the presence of the static ~key-bindings~ table. This solution
 allows users to define new keyboard shortcuts in runtime,
 but it comes with a bunch of them predefined:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--keyboard-editing :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--keyboard-editing :noweb no-export
   (define-static key-bindings
-    (let* ((bindings (mapping (key-code::KeyCode)
-                      (lambda (code::KeyCode)
-                        ::(maybe Edit)
-                        <<GRASP-Editor--default-key-press-handler>>)))
-           (set-key! (lambda (name::KeyName
-                              handler::(maps (KeyCode)
-                                             to: (maybe Edit)))
-                       (let ((code ::KeyCode (keychord-code name)))
-                         (set! (bindings code) handler)))))
-      <<GRASP-Editor--initial-key-bindings>>
-      bindings))
+    (mapping (key-code::KeyCode)
+      (lambda (code::KeyCode)
+        ::(maybe Edit)
+        <<DocumentEditor--default-key-press-handler>>)))
+
+  (define-static (set-key! name::KeyName
+                           handler::(maps (KeyCode)
+                                          to: (maybe Edit)))
+    (let ((code ::KeyCode (keychord-code name)))
+      (set! (key-bindings code) handler)))
 
 #+END_SRC
 
-Where ~<<GRASP-Editor--initial-key-bindings>>~ are to be defined
-later. The ~<<GRASP-Editor--default-key-press-handler>>~ also
-will be elaborated later on. For now it can do nothing:
+Where ~<<DocumentEditor--initial-key-bindings>>~ are to be
+defined later. The
+~<<DocumentEditor--default-key-press-handler>>~ also will be
+elaborated later on. For now it can do nothing:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--default-key-press-handler :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--default-key-press-handler :noweb no-export
   (values) ;; this is a placeholder that can be safely removed
 #+END_SRC
 
 The ~key-bindings~ table is referenced in ~Document~'s
 ~key-typed!~ method:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--keyboard-editing :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--keyboard-editing :noweb no-export
   (define (key-press-action key-code::KeyCode)
     ::(maybe Edit)
     (let* ((cursor ::Cursor (current-cursor))
@@ -10064,19 +10064,18 @@ As to the main part of the stub, it is defined as follows:
     (Comb)
     (set! style BorderStyle:None))
 
-  (define-object (GRASP-Editor)::Application
+  (define-object (DocumentEditor)::Application
     (define document ::Document (Document))
 
     (define cursor ::Cursor (Cursor))
 
-    <<GRASP-Editor--keyboard-editing>>
+    <<DocumentEditor--keyboard-editing>>
 
     (define (key-typed! key-code::KeyCode)::boolean
       (parameterize ((current-cursor (the cursor))
                      (current-document (the document)))
         (given ((action ::Edit (key-press-action key-code)))
-          (truly
-           <<GRASP-key-typed>>))))
+          <<DocumentEditor-key-typed-body>>)))
 
     (define-private (normalize-spaces s::string)::string
       (regex-replace* "\\s+" (regex-replace* "\n" s "") " "))
@@ -10088,7 +10087,7 @@ As to the main part of the stub, it is defined as follows:
                (w ::int (painter:draw-text! (cursor:toString) (painter:text-font))))
           (painter:with-translation w 0
             (lambda ()
-              (let ((target ::Element (cursor:target)))
+              (let ((target ::Element (cursor:target-in document)))
                 (painter:draw-text! (string-append
                                      " "
                                      (*:getName (target:getClass))
@@ -10101,7 +10100,9 @@ As to the main part of the stub, it is defined as follows:
                                     (painter:text-font)))))
           (painter:with-translation 0 (f:height)
             (lambda ()
-              (document:render! (Cursor))))))))
+              (document:render! (Cursor)))))))
+    (Object)
+    <<DocumentEditor--initialization>>)
 
   <<terminal-input-processing>>
 
@@ -10115,7 +10116,7 @@ As to the main part of the stub, it is defined as follows:
       (set! (current-output-port) tcp-server)
       (set! (current-error-port) tcp-server)))
 
-  (let ((editor ::GRASP-Editor (GRASP-Editor)))
+  (let ((editor ::DocumentEditor (DocumentEditor)))
     (call-with-input-string "
   (define #;(! n) ; int to int
   (if (is n <= 1)
@@ -10142,7 +10143,7 @@ These are going to be added in the subsequent chapters.
 By default, we let the user exit our application by pressing
 the \texttt{escape} button:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--initial-key-bindings :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref exit-key-bindings :noweb no-export
   (set-key! 'escape
             (lambda (code::KeyCode)
               (exit)))
@@ -10150,13 +10151,18 @@ the \texttt{escape} button:
   (set-key! 'f10
             (lambda (code::KeyCode)
               (exit)))
+#+END_SRC
 
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--initialization :noweb no-export
+  <<exit-key-bindings>>
+  <<DocumentEditor--initial-key-bindings>>
 #+END_SRC
 
 We also invoke the keyboard navigation capabilities from
 our cursor navigation test:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--initial-key-bindings :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! 'left
             (lambda (code::KeyCode)
               (let ((cursor ::Cursor (current-cursor)))
@@ -10172,10 +10178,10 @@ our cursor navigation test:
 **** Edit operations
 
 We previously defined the ~Edit~ interface, and we can
-define the ~key-typed!~ method of the ~GRASP-Editor~ class
+define the ~key-typed!~ method of the ~DocumentEditor~ class
 to execute its ~perform!~ method:
 
-#+BEGIN_SRC scheme :noweb no-export :noweb-ref GRASP-key-typed
+#+BEGIN_SRC scheme :noweb no-export :noweb-ref DocumentEditor-key-typed-body
   (given ((cursor ::Cursor (current-cursor))
           (document ::Document (current-document))
           (undo ::Edit (action:perform! document)))
@@ -10224,7 +10230,7 @@ in the document tree, in order to be able to pass it to the
 
 It is invoked as a default of the ~key-bindings~:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--default-key-press-handler :noweb-override yes
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--default-key-press-handler :noweb-override yes
   (given ((input (unicode-input))
           ((char-standard? input))
           (document ::Document (current-document)))
@@ -10264,7 +10270,8 @@ completeness we also need to define its inverse, ~EraseCharacters~:
     (define-internal (position)::Cursor cursor)
 
     (define-internal (perform! document::Element)::Edit
-      (let* ((target ::Textual (cursor:target/at -1))
+      (let* ((target ::Textual (cursor:target-in/at
+                                document -1))
              (tip ::int (cursor:top)))
         (for c in: characters
           (target:insert-at! tip c)
@@ -10280,7 +10287,8 @@ completeness we also need to define its inverse, ~EraseCharacters~:
     (define-internal (position)::Cursor cursor)
 
     (define-internal (perform! document::Element)::Edit
-      (let* ((target ::Textual (cursor:target/at -1))
+      (let* ((target ::Textual (cursor:target-in/at
+                                document -1))
              (start ::int (- (cursor:top) (characters:length))))
         (assert (is start >= 0))
         (for c in: characters
@@ -10306,7 +10314,7 @@ it to be wrapped in ~ExpressionComment~
     (let* ((cursor ::Cursor (current-cursor))
            (document ::Element (current-document))
            (tip ::int (cursor:top))
-           (target ::Element (cursor:target)))
+           (target ::Element (cursor:target-in document)))
       (assert (cursor:final?))
       (if (eq? target (this))
         (case c
@@ -10401,7 +10409,7 @@ and its implementation of ~unwrap~ is rather trivial:
     (define-internal (perform! document ::Element)::Edit
       (let* ((at ::Cursor (copy cursor))
              (top ::int (at:pop!))
-             (parent ::Comb (unwrap (at:target)))
+             (parent ::Comb (unwrap (at:target-in document)))
              (target ::Element (parent:element-at top)))
         (assert (old-expression:congruent-with? target))
         (parent:put! (- top 1) new-expression)
@@ -10414,7 +10422,9 @@ and its implementation of ~unwrap~ is rather trivial:
       cursor)
 
     (define-internal (perform! document ::Element)::Edit
-      (let* ((parent ::Comb (as Comb (unwrap (cursor:target/at -2))))
+      (let* ((parent ::Comb (as Comb (unwrap
+                                      (cursor:target-in/at
+                                       document -2))))
              (top ::int (cursor:get -2))
              (target ::Element (parent:element-at top))
              (wrapped ::Tile (ClassConstructor target)))
@@ -10427,7 +10437,9 @@ and its implementation of ~unwrap~ is rather trivial:
       cursor)
 
     (define-internal (perform! document ::Element)::Edit
-      (let* ((parent ::Comb (as Comb (unwrap (cursor:target/at -2))))
+      (let* ((parent ::Comb (as Comb (unwrap
+                                      (cursor:target-in/at
+                                       document -2))))
              (top ::int (cursor:get -2))
              (target ::Element (parent:element-at top)))
         (parent:put! (- top 1) (unwrap target))
@@ -10492,7 +10504,8 @@ in particular for ~Space~:
          #!null)
         (else
          (let* ((document ::Element (current-document))
-                (parent ::Comb (unwrap (cursor:target/at -2)))
+                (parent ::Comb (unwrap (cursor:target-in/at
+                                        document -2)))
                 (tip ::int (cursor:top))
                 (top ::int (cursor:get -2)))
            (cond
@@ -10543,7 +10556,7 @@ of the appropriate fragment:
     (define-internal (position)::Cursor cursor)
 
     (define-internal (perform! document::Element)::Edit
-      (let* ((space ::Space (cursor:target))
+      (let* ((space ::Space (cursor:target-in document))
              (tip ::int (cursor:top))
              (index (space:fragment-index tip)))
         (increase! (space:fragments index) by: width as: int)
@@ -10586,7 +10599,7 @@ the two subsequent fragments into a single number:
     (define-internal (position)::Cursor cursor)
 
     (define-internal (perform! document::Element)::Edit
-      (let* ((space ::Space (cursor:target))
+      (let* ((space ::Space (cursor:target-in document))
              (tip ::int (cursor:top)))
         (let-values (((index offset) (space:fragment-index+offset tip)))
           (let ((width ::int (space:fragments index)))
@@ -10602,7 +10615,7 @@ the two subsequent fragments into a single number:
     (define-internal (position)::Cursor cursor)
 
     (define-internal (perform! document::Element)::Edit
-      (let* ((space ::Space (cursor:target))
+      (let* ((space ::Space (cursor:target-in document))
              (tip ::integer (cursor:top))
              (index ::int (space:fragment-index tip)))
         (assert (is index > 0))
@@ -10631,7 +10644,9 @@ are obviously going to refer to the methods ~splice!~ and
       (let* ((cursor ::Cursor (copy cursor))
              (tip ::int (cursor:pop!))
              (top ::int (cursor:pop!))
-             (parent ::Comb (as Comb (unwrap (cursor:target))))
+             (parent ::Comb (as Comb (unwrap
+                                      (cursor:target-in
+                                       document))))
              (last-space ::Space (as Space (last elements:spaces)))
              (last-tile-index ::int (+ top (elements:size) -2)))
         (parent:splice! (copy elements) (- top 1) tip)
@@ -10651,7 +10666,8 @@ are obviously going to refer to the methods ~splice!~ and
       (let* ((cursor ::Cursor (copy cursor))
              (_ ::int (cursor:pop!))
              (end ::int (+ (cursor:pop!) 1))
-             (parent ::Comb (as Comb (unwrap (cursor:target))))
+             (parent ::Comb (as Comb (unwrap
+                                      (cursor:target-in document))))
              (last-space ::Space (as Space (last elements:spaces)))
              (first-space ::Space (as Space (elements:get 0)))
              (sub-end ::int (last-space:last-index))
@@ -10708,7 +10724,7 @@ with an empty ~BlockComment~:
           (document ::Element (current-document)))
       (case c
         ((#\;)
-         (match (cursor:target/at -2)
+         (match (cursor:target-in/at document -2)
            (comment::ExpressionComment
             (Unwrap (copy cursor)))
            (_
@@ -10754,7 +10770,7 @@ and its inverse, ~MergeElements~:
       (let* ((cursor ::Cursor (copy cursor))
              (tip ::int (cursor:pop!))
              (top ::int (cursor:pop!))
-             (parent ::Comb (unwrap (cursor:target)))
+             (parent ::Comb (unwrap (cursor:target-in document)))
              (target ::Textual (parent:element-at top))
              (suffix ::Textual (target:split-at! tip)))
         (parent:splice! (Comb space suffix) top 0)
@@ -10771,7 +10787,7 @@ and its inverse, ~MergeElements~:
       (let* ((cursor ::Cursor (copy cursor))
              (tip ::int (cursor:pop!))
              (top ::int (cursor:pop!))
-             (parent ::Comb (unwrap (cursor:target)))
+             (parent ::Comb (unwrap (cursor:target-in document)))
              (left ::Textual (parent:element-at (- top 1)))
              (space* ::Space (parent:element-at top)))
         (assert (space:congruent-with? space*))
@@ -10824,7 +10840,7 @@ Now we need to add another method to ~Element~, namely
 Like in most text editors, it's going to be bound to the
 ~backspace~ and ~delete~ buttons:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--initial-key-bindings :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! 'backspace
             (lambda (code::KeyCode)
               (let ((document ::Document (current-document)))
@@ -10894,7 +10910,9 @@ atoms (because then those atoms need to be merged).
         (document:delete-character))
 
        ((given* ((1 (last-index))
-                 (parent ::Comb (unwrap (cursor:target/at -2)))
+                 (parent ::Comb (unwrap
+                                 (cursor:target-in/at
+                                  document -2)))
                  (top ::int (cursor:get -2))
                  (left ::Atom (parent:element-at (- top 1)))
                  (right ::Atom (parent:element-at (+ top 1)))))
@@ -10902,7 +10920,8 @@ atoms (because then those atoms need to be merged).
 
        (else
         (given* ((index offset (fragment-index+offset tip))
-                 (parent ::Comb (unwrap (cursor:target/at -2)))
+                 (parent ::Comb (unwrap (cursor:target-in/at
+                                         document -2)))
                  (top ::int (cursor:get -2))
                  (previous ::Tile (parent:element-at (- top 1)))
                  (fragment (fragments index)))
@@ -10929,7 +10948,7 @@ elements inside of ~Comb~:
   (define (delete-character)::(maybe Edit)
     (let* ((cursor ::Cursor (current-cursor))
            (document ::Element (current-document))
-           (target ::Element (cursor:target)))
+           (target ::Element (cursor:target-in document)))
       (cond
        ((eq? target document) #!null)
        ((eq? target (this))
@@ -11036,7 +11055,7 @@ history:
 Now we can test it by bindings keys to the appropriate
 functions:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--initial-key-bindings :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! '(ctrl z)
             (lambda (code::KeyCode)
               (given ((document ::Document (current-document)))
@@ -11342,7 +11361,8 @@ one example of this, but we will see some others soon.
      ))
 
   (define-interface Pane (Interactive)
-    (render!)::void)
+    (render!)::void
+    <<Pane--interface-methods>>)
 
   (define-interface Application
     (Pane
@@ -11404,46 +11424,106 @@ Finally we need some definition of the document's editor:
 
   (define-syntax-rule (with-editor-context . actions)
     (parameterize ((current-cursor (the cursor))
-                   (current-document (the document)))
+                   (current-document (the document))
+                   (current-editor (this)))
       . actions))
 
-  (define-object (GRASP-Editor)::Application
+  (define-object (DocumentEditor)::Pane
     (define document ::Document (Document))
 
     (define cursor ::Cursor (Cursor))
 
-    <<GRASP-Editor--definition>>
+    <<DocumentEditor--definition>>
 
-    <<GRASP-Editor--base-class>>)
+    (IgnoreInput)
+    <<DocumentEditor--initialization>>)
+
+  (define-parameter (current-editor)::DocumentEditor #!null)
 
 #+END_SRC
 
-where ~GRASP-Editor~ implements at least ~key-typed!~ and
+where ~DocumentEditor~ implements at least ~key-typed!~ and
 ~render!~ methods:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--definition :noweb no-export
-  <<GRASP-Editor--keyboard-editing>>
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
+  <<DocumentEditor--keyboard-editing>>
 
-  <<GRASP-Editor--key-typed!>>
-
-  <<GRASP-Editor--render!>>
-  
-#+END_SRC
-
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--key-typed! :noweb no-export
   (define (key-typed! key-code::KeyCode)::boolean
-      (with-editor-context
-       (given ((action ::Edit (key-press-action key-code)))
-         (truly
-          <<GRASP-key-typed>>))))
+    (with-editor-context
+     (given ((action ::Edit (key-press-action key-code)))
+       <<DocumentEditor-key-typed-body>>
+       #true)))
+
+  (define (render!)::void
+    (with-editor-context
+     (document:render! (Cursor))))
 
 #+END_SRC
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--render! :noweb no-export
-    (define (render!)::void
-      (with-editor-context
-       (document:render! (Cursor))))
+We also need to be able to actually run the
+~DocumentEditor~, which means that we need some
+implementation of the ~Application~ interface that is going
+to hold a reference to ~DocumentEditor~ (or some other
+~Pane~):
 
+#+BEGIN_SRC scheme :tangle input/application.scm :mkdirp yes :noweb no-export :noweb-scope buffer
+  <<header>>
+  (module-name (input application))
+  (import (language-extensions))
+  (import (input interaction))
+  (import (input keyboard))
+  <<input/application:dependencies>>
+
+  (define-object (GRASP content::Pane)::Application
+
+    (define-private key-bindings
+      ::(!maps (KeyCode) to: (maybe (maps (KeyCode) to: boolean)))
+      (mapping (key-code::KeyCode)
+        ::(maybe (maps (KeyCode) to: boolean))
+        #!null))
+
+    (define (set-key! key-name::KeyName handler::(maps (KeyCode)
+                                                       to: boolean))
+      ::void
+      (let ((code ::KeyCode (keychord-code key-name)))
+        (set! (key-bindings code) handler)))
+
+    <<GRASP--render!>>
+
+    <<GRASP--key-typed!>>
+
+    <<GRASP--definition>>
+
+    (IgnoreInput)
+    <<GRASP--initialization>>)
+
+#+END_SRC
+
+where rendering and key handling is as simple as delegating
+it to the ~content~ (at least for now):
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--render! :noweb no-export
+  (define (render!)::void
+    (content:render!))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--key-typed! :noweb no-export
+  (define (key-typed! key-code::KeyCode)::boolean
+    (or (given ((action ::(maps (KeyCode) to: boolean)
+                        (key-bindings key-code)))
+          (action key-code))
+        (content:key-typed! key-code)))
+#+END_SRC
+
+We're also going to move the ~<<exit-key-bindings>>~ to
+~<<GRASP--initialization>>~:
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--initialization :noweb no-export
+  <<exit-key-bindings>>
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--initialization :noweb no-export :noweb-override yes
+  <<DocumentEditor--initial-key-bindings>>
 #+END_SRC
 
 In order to be able to reconstruct the things that we did so
@@ -11490,6 +11570,7 @@ This allows us to rephrase the test:
   (import (document editor))
   (import (document parsing))
   (import (utils tcp-output-server))
+  (import (input application))
   <<test/interactive/modular-editing:dependencies>>
 
   (given ((`(,program "-p" ,port) (command-line))
@@ -11503,7 +11584,7 @@ This allows us to rephrase the test:
   (initialize-painter! (TerminalPainter terminal))
 
   (define main ::Application
-    (let ((editor ::GRASP-Editor (GRASP-Editor)))
+    (let ((editor ::DocumentEditor (DocumentEditor)))
       (call-with-input-string "
   (define (! n) ; int to int
   (if (is n <= 1)
@@ -11520,7 +11601,7 @@ This allows us to rephrase the test:
   "
         (lambda (port)
           (read-list from: port into: editor:document)))
-      editor))
+      (GRASP editor)))
 
   (run main terminal)
   (exit)
@@ -11869,7 +11950,7 @@ is modified:
 Once it's defined, we can bind ~up~ and ~down~ arrows
 to support it.
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--initial-key-bindings :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! 'up
             (lambda (code::KeyCode)
               (let ((cursor ::Cursor (current-cursor)))
@@ -11907,12 +11988,17 @@ module):
   <<input/pointing-devices:dependencies>>
 
   (define-interface SupportsPointingDevice ()
-    (tap! finger::byte #;at x::real y::real)::boolean
-    (double-tap! finger::byte #;at x::real y::real)::boolean
-    (press! finger::byte #;at x::real y::real)::boolean
-    (second-press! finger::byte #;at x::real y::real)::boolean
-    (long-press! finger::byte #;at x::real y::real)::boolean
+    <<SupportsPointingDevice--interface-methods>>
     )
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref SupportsPointingDevice--interface-methods :noweb no-export
+  (tap! finger::byte #;at x::real y::real)::boolean
+  (double-tap! finger::byte #;at x::real y::real)::boolean
+  (press! finger::byte #;at x::real y::real)::boolean
+  (second-press! finger::byte #;at x::real y::real)::boolean
+  (long-press! finger::byte #;at x::real y::real)::boolean
 
 #+END_SRC
 
@@ -11962,38 +12048,12 @@ become clearer later).
   SupportsPointerMovement
 #+END_SRC
 
-We're also going to provide a ~TrivialApplication~ that
-could be used as a base for all applications:
-
-#+BEGIN_SRC scheme :tangle input/interaction.scm :noweb no-export
-  (define-object (TrivialApplication)::Application
-    (define (render!)::void
-      #!abstract)
-
-    (define (move! finger::byte x::real y::real dx::real dy::real)::boolean
-      #f)
-
-    (define (release! finger::byte x::real y::real vx::real vy::real)::boolean
-      #f)
-
-    (IgnoreInput))
-  
-#+END_SRC
-
-and make ~GRASP-Editor~ inherit from it, so that we don't
-have to worry about implementing methods that we don't care
-about yet:
-
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--base-class :noweb no-export
-  (TrivialApplication)
-#+END_SRC
-
 However, at this moment we do want a non-tivial
 implementation of the ~tap!~ method, which is going to be
 expected to set the current ~cursor~ as the ~cursor-under*~
 the given pointer coordinate:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--definition :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
   (define (tap! finger::byte #;at x::real y::real)::boolean
     (with-editor-context
      (given ((new-cursor ::Cursor x* ::real y* ::real
@@ -12382,27 +12442,33 @@ interface with two methods:
 #+BEGIN_SRC scheme :tangle input/pointing-devices.scm :noweb no-export
   (define-interface Drag ()
     (move! x::real y::real dx::real dy::real)::void
-    (drop! x::real y::real vx::real vy::real)::(maybe Edit)
+    (drop! x::real y::real vx::real vy::real)::void
     )
 
-  (define-mixin NoDrop
-    (define (drop! x::real y::real vx::real vy::real)::(maybe Edit)
-      #!null))
+  (define-object (NoDrop)::Drag
+    (define (move! x::real y::real dx::real dy::real)::void
+      #!abstract)
+
+    (define (drop! x::real y::real vx::real vy::real)::void
+      (values))
+    )
 
 #+END_SRC
 
-Mind that the ~drop!~ method optionally returns an ~Edit~
-operation -- it is meant to serve as an undo to any changes
-that it made, and to be recorded in the document's history.
-
-The ~GRASP-Editor~ needs to know about ~Drag~, so it has to
-import the ~(input pointing-devices)~ module.
+The ~DocumentEditor~ needs to know about ~Drag~, so it has to
+import the ~(input pointing-devices)~ module
 
 #+BEGIN_SRC scheme :noweb-ref document/editor:dependencies :noweb no-export
   (import (input pointing-devices))
 #+END_SRC
 
-It will keep track of all the dragging processes that are
+and the same thing can be said about ~GRASP~:
+
+#+BEGIN_SRC scheme :noweb-ref input/application:dependencies :noweb no-export
+  (import (input pointing-devices))
+#+END_SRC
+
+GRASP will keep track of all the dragging processes that are
 currently taking place. For each finger (of which there is
 only one in the case of a mouse pointer, but potentially up
 to ten on Android devices), we're going to keep a
@@ -12410,38 +12476,90 @@ corresponding ~Drag~ object in the ~dragging~ mapping,
 adding it on the ~press!~ event, updating it on each
 movement, and terminating it on pointer release:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--definition :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
   (define dragging ::(maps byte to: Drag)
     (mapping (finger::byte)::Drag #!null))
 
   (define (move! finger::byte x::real y::real dx::real dy::real)::boolean
     (given ((drag ::Drag (dragging finger)))
-      (with-editor-context
-       (drag:move! x y dx dy))
+      (drag:move! x y dx dy)
       #t))
 
   (define (release! finger::byte x::real y::real vx::real vy::real)::boolean
     (given ((drag ::Drag (dragging finger)))
-      (given ((undo ::Edit (with-editor-context
-                            (drag:drop! x y vx vy))))
-        (document:history:record! undo))
+      (drag:drop! x y vx vy)
       (unset! (dragging finger))
       <<whatever-else-releasing-a-pointer-should-do>>
       #t))
+#+END_SRC
 
-  <<GRASP-Editor--press!>>
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
 
-  <<GRASP-Editor--drag-from-definition>>
+  <<DocumentEditor--press!>>
+
+  <<DocumentEditor--drag-from-definition>>
 
 #+END_SRC
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--press! :noweb no-export
-  (define (press! finger::byte x::real y::real)::boolean
-    (given ((drag ::Drag (with-editor-context
-                          (drag-from x y))))
-      (set! (dragging finger) drag)
-      #t))
+One notable thing is that we need to update the
+~SupportsPointingDevice~ interface to make the methods
+that are related to pressing return ~(maybe Drag)~
+instead of a ~boolean~:
 
+#+BEGIN_SRC scheme :noweb-ref SupportsPointingDevice--interface-methods :noweb no-export :noweb-override yes
+  (tap! finger::byte #;at x::real y::real)::boolean
+  (double-tap! finger::byte #;at x::real y::real)::boolean
+  (press! finger::byte #;at x::real y::real)::(maybe Drag)
+  (second-press! finger::byte #;at x::real y::real)::(maybe Drag)
+  (long-press! finger::byte #;at x::real y::real)::(maybe Drag)
+#+END_SRC
+
+This also entails redefinitions of ~IgnoreInput~ and
+~ConsumeInput~:
+
+#+BEGIN_SRC scheme :noweb-ref IgnoreInput--definition :noweb no-export :noweb-override yes
+  (define (tap! finger::byte #;at x::real y::real)::boolean #f)
+  (define (double-tap! finger::byte #;at x::real y::real)::boolean #f)
+  (define (press! finger::byte #;at x::real y::real)::(maybe Drag) #!null)
+  (define (second-press! finger::byte #;at x::real y::real)::(maybe Drag) #!null)
+  (define (long-press! finger::byte #;at x::real y::real)::(maybe Drag) #!null)
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref ConsumeInput--definition :noweb no-export  :noweb-override yes
+  (define (tap! finger::byte #;at x::real y::real)::boolean #t)
+  (define (double-tap! finger::byte #;at x::real y::real)::boolean #t)
+  (define (press! finger::byte #;at x::real y::real)::(maybe Drag) (NoDrag))
+  (define (second-press! finger::byte #;at x::real y::real)::(maybe Drag) (NoDrag))
+  (define (long-press! finger::byte #;at x::real y::real)::(maybe Drag) (NoDrag))
+#+END_SRC
+
+where ~NoDrag~ is defined as an instance of ~Drag~ that does
+literally nothing (other than being non-~#false~ in the
+context of ~if~'s test)
+
+#+BEGIN_SRC scheme :tangle input/pointing-devices.scm :noweb no-export
+  (define-object (NoDrag)::Drag
+    (define (move! x::real y::real dx::real dy::real)::void
+      (values))
+    (NoDrop))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--press! :noweb no-export
+  (define (press! finger::byte x::real y::real)::(maybe Drag)
+    (with-editor-context (drag-from x y)))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--press! :noweb no-export
+  (define (press! finger::byte x::real y::real)::(maybe Drag)
+    (given ((drag ::Drag (content:press! finger x y)))
+      (set! (dragging finger) drag)
+      drag))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
+  <<GRASP--press!>>
 #+END_SRC
 
 We can see that the ~press!~ event delegates the creation
@@ -12452,17 +12570,18 @@ supposed to be created? It's hard to give a complete and
 definite answer at this point, but we can at least provide a
 scaffolding:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--drag-from-definition :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--drag-from-definition :noweb no-export
   (define-private (drag-from x::real y::real)::(maybe Drag)
     (given* ((cursor ::Cursor x0 ::real y0 ::real
                      (document:cursor-under* x y (Cursor)))
              ((is (cursor:size) >= 2))
              (tip ::int (cursor:top))
              (top ::int (cursor:get -2))
-             (parent ::Tile (unwrap (cursor:target/at -2)))
+             (parent ::Tile (unwrap (cursor:target-in/at
+                                     document -2)))
              (target ::Tile (parent:element-at top)))
       (cond
-       <<GRASP-Editor--drag-from-dispatch>>
+       <<DocumentEditor--drag-from-dispatch>>
        (else
         #!null))))
 
@@ -12473,11 +12592,13 @@ scaffolding:
 Now, the simplest case to handle is when we press on a
 ~Resizable~ ~Tile~
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--drag-from-dispatch :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--drag-from-dispatch :noweb no-export
   ((given ((resizable ::Resizable (unwrap target))
            (anchor ::ResizeAnchor
                    (resizable:resize-anchor x0 y0)))
-     (Resize resizable cursor
+     (Resize resizable
+             cursor
+             document
              (resizable:width) (resizable:height) anchor)))
 #+END_SRC
 
@@ -12486,7 +12607,9 @@ the ~set-size!~ method on its target, and whose ~drop!~ method
 returns the last result of that method:
 
 #+BEGIN_SRC scheme :tangle document/editor.scm :noweb no-export
-  (define-object (Resize target ::Resizable cursor ::Cursor
+  (define-object (Resize target ::Resizable
+                         cursor ::Cursor
+                         document ::Document
                          initial-width ::real initial-height ::real
                          anchor ::ResizeAnchor)
     ::Drag
@@ -12505,8 +12628,9 @@ returns the last result of that method:
       (target:set-size! purported-width purported-height
                                    anchor))
 
-    (define (drop! x::real y::real vx::real vy::real)::(maybe Edit)
-      (target:finalize-resize! edit))
+    (define (drop! x::real y::real vx::real vy::real)::void
+      (given ((undo ::Edit (target:finalize-resize! edit)))
+        (document:history:record! undo)))
     )
 
 #+END_SRC
@@ -12540,9 +12664,9 @@ The usefulness of this mechanism will become clear shortly.
 
 We also expect two additional methods: ~resizing-edit~,
 which is supposed to return an initial ~Edit~ object to be
-returned by ~Resize~'s ~drop!~ method, and the
-~finalize-resize~ method which is gives an opportunity to
-modify that ~Edit~ before returning it from ~drop!~.
+used in ~Resize~'s ~drop!~ method, and the ~finalize-resize~
+method which is gives an opportunity to modify that ~Edit~
+before using it in ~drop!~.
 
 When it comes to the second question, a ~Comb~ is ~Resizable~:
 
@@ -12736,7 +12860,7 @@ copy and rearrange them by simply picking them up and
 dragging them (we have to be mindful not to allow a
 zero-width space between atoms)):
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--drag-from-dispatch :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--drag-from-dispatch :noweb no-export
   ((given ((target ::Tile)
            ((target:can-be-dragged-from? x0 y0)))
      (let* ((extraction ::Edit (RemoveSlice (Comb (copy target))
@@ -12744,7 +12868,8 @@ zero-width space between atoms)):
             (undo ::Edit
                   (let* ((undo ::Edit (extraction:perform! document))
                          (cursor ::Cursor (undo:position))
-                         (place ::Element (cursor:target)))
+                         (place ::Element (cursor:target-in
+                                           document)))
                     (or (given ((place ::Space)
                                 ((is (cursor:size) >= 2))
                                 (top ::int (cursor:get -2))
@@ -12819,61 +12944,59 @@ expression above the content of the document.
 We already introduced the notion of ~Pane~ to our ontology,
 as something ~Interactive~ with a ~render!~ method.
 
-Now we need to modify the design of ~GRASP-Editor~ to
-include the idea of /layers/, where a layer in the front is
-rendered after a layer in the back, but a layer in the front
-attempts to handle an input event before the one in the back
-does so.
+Now we need to modify the design of ~GRASP~ to include the
+idea of /overlays/ or /layers/, where a layer in the front
+is rendered after a layer in the back, but a layer in the
+front attempts to handle an input event before the one in
+the back does so.
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--definition :noweb no-export
-  (define layers ::(StackListOf Pane) (ArrayStack))
+#+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
+  (define overlays ::(StackListOf Pane) (ArrayStack))
 #+END_SRC
 
 It is of course purely conventional whether we choose the
-index 0 of layers to be the front or the back, but given
+index 0 of overlays to be the front or the back, but given
 that the last index is the top of our ~ArrayStack~,
 rendering should be performed in the ascendimg index order,
 and event handling -- in the descending index order.
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--key-typed! :noweb-override yes :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref GRASP--key-typed! :noweb-override yes :noweb no-export
   (define (key-typed! key-code::KeyCode)::boolean
-    (with-editor-context    
-     (escape-with return
-       (for layer::Pane in/reverse: layers
-         (when (layer:key-typed! key-code)
-  	 (return #true)))
-       (given ((action ::Edit (key-press-action key-code)))
-         (truly
-  	<<GRASP-key-typed>>)))))
+    (or (given ((action ::(maps (KeyCode) to: boolean)
+                        (key-bindings key-code)))
+          (action key-code))
+        (escape-with return
+          (for layer::Pane in/reverse: overlays
+            (when (layer:key-typed! key-code)
+              (return #true)))
+          (content:key-typed! key-code))))
 
 #+END_SRC
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--render! :noweb-override yes :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref GRASP--render! :noweb-override yes :noweb no-export
   (define (render!)::void
-    (with-editor-context
-     (document:render! (Cursor))
-     (for layer::Pane in: layers
-       (layer:render!))))
+    (content:render!)
+    (for layer::Pane in: overlays
+      (layer:render!)))
 
 #+END_SRC
 
-We also need to account for ~layers~ in the ~press!~ method.
-Additionally, when the ~Drag~ returned by the ~drag-from~
-method is a ~Pane~, we're going to add it to ~layers~:
+We also need to account for ~overlays~ in the ~press!~
+method.  Additionally, when the ~Drag~ returned by the
+~drag-from~ method is a ~Pane~, we're going to add it to
+~overlays~:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP-Editor--press! :noweb-override yes :noweb no-export
-  (define (press! finger::byte x::real y::real)::boolean
-    (with-editor-context    
-     (escape-with return
-       (for layer::Pane in/reverse: layers
-         (when (layer:press! finger x y)
-           (return #true)))
-       (given ((drag ::Drag (with-editor-context
-                             (drag-from x y))))
-         (set! (dragging finger) drag)
-         (given ((drag ::Pane))
-         (layers:add drag))
-         #t))))
+#+BEGIN_SRC scheme :noweb-ref GRASP--press! :noweb-override yes :noweb no-export
+  (define (press! finger::byte x::real y::real)::(maybe Drag)
+    (escape-with return
+      (for layer::Pane in/reverse: overlays
+        (given ((drag-layer ::Drag (layer:press! finger x y)))
+          (return drag-layer)))
+      (given ((drag ::Drag (content:press! finger x y)))
+        (set! (dragging finger) drag)
+        (given ((drag ::Pane))
+          (overlays:add drag))
+        drag)))
 
 #+END_SRC
 
@@ -12881,7 +13004,7 @@ We will also remove it in the ~release!~ method:
 
 #+BEGIN_SRC scheme :noweb-ref whatever-else-releasing-a-pointer-should-do :noweb no-export
   (given ((drag ::Pane))
-    (layers:remove drag))
+    (overlays:remove drag))
 #+END_SRC
 
 If we're going to drop a ~Tile~ on another ~Tile~, it needs
@@ -12901,13 +13024,13 @@ else).
              (document ::Document (current-document))
              (top ::int (cursor:top))
              ((match top
-                (0             (cursor:advance!) #t)
-                (,(last-index) (cursor:retreat!) #t)
+                (0             (cursor:advance-in! document) #t)
+                (,(last-index) (cursor:retreat-in! document) #t)
                 (n  (WARN "unexpected index: "n) #f)))
              (space-addition ::Edit (parameterize ((current-cursor cursor))
                                       (document:insert-character #\space)))
              (space-removal ::Edit (space-addition:perform! document))
-             ((truly (unless (= top 0) (cursor:advance!))))
+             ((truly (unless (= top 0) (cursor:advance-in! document))))
              (insertion ::Edit (InsertSlice another cursor)))
       (Edits (insertion:perform! document) space-removal)))
 
@@ -12954,6 +13077,7 @@ the element anywhere, we put the element back.
 
 #+BEGIN_SRC scheme :tangle document/editor.scm :noweb no-export
   (define-object (Move target ::Tile
+                       document ::Document
                        x0 ::real y0 ::real
                        unextract ::Edit)
     ::Drag::Pane
@@ -12966,109 +13090,141 @@ the element anywhere, we put the element back.
       (increase! x0 by: dx)
       (increase! y0 by: dy))
 
-    (define (drop! x::real y::real vx::real vy::real)::(maybe Edit)
-      (or 
-       (given ((document ::Document (current-document))
-               (cursor ::Cursor _ _ (document:cursor-under*
+    (define (drop! x::real y::real vx::real vy::real)::void
+      (or
+       (given ((cursor ::Cursor _ _ (document:cursor-under*
                                      x y (Cursor)))
                (tip ::int (cursor:top))
                (top ::int (cursor:get -2))
-               (parent ::Element (cursor:target/at -2))
-               (host ::Element (cursor:target)))
-         (match host
-           (space::Space
-            (given ((slice-insertion ::Edit (InsertSlice
+               (parent ::Element (cursor:target-in/at
+                                  document -2))
+               (host ::Element (cursor:target-in document))
+               (undo::Edit
+                (match host
+                  (space::Space
+                   (given ((slice-insertion ::Edit
+                                            (InsertSlice
                                              (Comb target)
                                              cursor))
-                    (index offset (space:fragment-index+offset
-                                   (cursor:top))))
-              (cond
-               ;; dropping LineComment should add a newline (if there
-               ;; isn't one yet). In either case, we want to clear the
-               ;; space fragment after LineComment
-               ((is target instance? LineComment)
-                (let* ((unbreak ::(sequence-of Edit)
-                                (if (is (- (space:fragments:size) index) < 2)
-                                    (let ((break ::Edit
-                                                 (parameterize ((current-cursor cursor))
-                                                   (space:insert-character #\newline))))
-                                      `(,(break:perform! document)))
-                                    '()))
-                       (removal ::Edit (slice-insertion:perform! document))
-                       (next ::Space (parent:element-at (+ top 2)))
-                       (s ::int (max 0 (next:fragments 0)))
-                       (erasure ::Edit (GrowSpace
-                                        (- s)
-                                        (let ((c ::Cursor (copy cursor)))
-                                          (c:pop!)
-                                          (c:pop!)
-                                          (c:push! (+ top 2))
-                                          (c:push! 0)
-                                          c)))
-                       (respace ::Edit (erasure:perform! document)))
-                  (EditSequence `(,respace ,removal ,@unbreak ,unextract))))
-               ;; dropping after a line comment should move the tile to
-               ;; another line (possibly creating it, if it doesn't
-               ;; exist)
-               ((and (is top > 1)
-                     (= index 0)
-                     (is (parent:element-at (- top 1))
-                         instance? LineComment))
-                (cond
-                 ((space:breaks-line?)
-                  (cursor:pop!)
-                  (cursor:push! (+ (max 0 (space:fragments 0)) 1))
-                  (let* ((space-insertion ::Edit
-                                          (parameterize ((current-cursor cursor))
-                                            (space:insert-character #\space)))
-                         (space-removal ::Edit (space-insertion:perform! document)))
-                    (Edits (slice-insertion:perform! document)
-                           space-removal
-                           unextract)))
-                 (else
-                  (cursor:pop!)
-                  (cursor:push! 0)
-                  (let* ((break ::Edit
-                                (parameterize ((current-cursor cursor))
-                                  (space:insert-character #\newline)))
-                       (unbreak ::Edit (break:perform! document)))
-                    (cursor:pop!)
-                    (cursor:push! tip)
-                    (Edits (slice-insertion:perform! document)
-                           unbreak unextract)))))
-               ((and (is target instance? Atom)
-                     (is tip = 0)
-                     (is top > 0))
-                (let* ((space-insertion::Edit
-                        (parameterize ((current-cursor cursor))
-                          (space:insert-character #\space)))
-                       (space-removal ::Edit
-                                      (space-insertion:perform!
-                                       document)))
-                  (cursor:advance!)
-                  (Edits (slice-insertion:perform! document)
-                         space-removal unextract)))
+                           (index offset (space:fragment-index+offset
+                                          (cursor:top))))
+                     (cond
+                      <<Move--drop-on-space-dispatch>>)))
+                  (tile::Tile
+                   (match (tile:accept target cursor)
+                     (unaccept::Edit
+                      (Edits unaccept unextract))
+                     (_ #f))))))
+         (document:history:record! undo)
+         #true)
+       (unextract:perform! document)))
 
-               (else
-                (Edits (slice-insertion:perform! document)
-                       unextract)))))
-           (tile::Tile
-            (match (tile:accept target cursor)
-              (unaccept::Edit
-               (Edits unaccept unextract))
-              (_ #f)))))
-       (begin
-         (unextract:perform! (current-document))
-         #!null)))
-
-  (IgnoreInput))
+    (IgnoreInput))
 
 #+END_SRC
+
+When it comes to dropping, we need to consider a few
+different cases, specifically to preserve the invariant of
+~LineComment~ that it always followed by a line break (and
+if there isn't one, we need to add it ourselves):
+
+#+BEGIN_SRC scheme :noweb-ref Move--drop-on-space-dispatch :noweb no-export
+  ;; dropping LineComment should add a newline (if there
+  ;; isn't one yet). In either case, we want to clear the
+  ;; space fragment after LineComment
+  ((is target instance? LineComment)
+   (let* ((unbreak ::(sequence-of Edit)
+                   (if (is (- (space:fragments:size) index) < 2)
+                       (let ((break ::Edit
+                                    (parameterize ((current-cursor cursor))
+                                      (space:insert-character #\newline))))
+                         `(,(break:perform! document)))
+                       '()))
+          (removal ::Edit (slice-insertion:perform! document))
+          (next ::Space (parent:element-at (+ top 2)))
+          (s ::int (max 0 (next:fragments 0)))
+          (erasure ::Edit (GrowSpace
+                           (- s)
+                           (let ((c ::Cursor (copy cursor)))
+                             (c:pop!)
+                             (c:pop!)
+                             (c:push! (+ top 2))
+                             (c:push! 0)
+                             c)))
+          (respace ::Edit (erasure:perform! document)))
+     (EditSequence `(,respace ,removal ,@unbreak ,unextract))))
+
+#+END_SRC
+
+Likewise, we need to add a line break if we're inserting an
+element into a space that is followed by ~LineComment~:
+
+#+BEGIN_SRC scheme :noweb-ref Move--drop-on-space-dispatch :noweb no-export
+  ;; dropping after a line comment should move the tile to
+  ;; another line (possibly creating it, if it doesn't
+  ;; exist)
+  ((and (is top > 1)
+        (= index 0)
+        (is (parent:element-at (- top 1))
+            instance? LineComment))
+   (cond
+    ((space:breaks-line?)
+     (cursor:pop!)
+     (cursor:push! (+ (max 0 (space:fragments 0)) 1))
+     (let* ((space-insertion ::Edit
+                             (parameterize ((current-cursor cursor))
+                               (space:insert-character #\space)))
+            (space-removal ::Edit (space-insertion:perform! document)))
+       (Edits (slice-insertion:perform! document)
+              space-removal
+              unextract)))
+    (else
+     (cursor:pop!)
+     (cursor:push! 0)
+     (let* ((break ::Edit
+                   (parameterize ((current-cursor cursor))
+                     (space:insert-character #\newline)))
+          (unbreak ::Edit (break:perform! document)))
+       (cursor:pop!)
+       (cursor:push! tip)
+       (Edits (slice-insertion:perform! document)
+              unbreak unextract)))))
+
+#+END_SRC
+
+We also need to preserve another invariant, namely that
+there is a non-zero space between every two atoms:
+
+#+BEGIN_SRC scheme :noweb-ref Move--drop-on-space-dispatch :noweb no-export
+  ((and (is target instance? Atom)
+        (is tip = 0)
+        (is top > 0))
+   (let* ((space-insertion::Edit
+           (parameterize ((current-cursor cursor))
+             (space:insert-character #\space)))
+          (space-removal ::Edit
+                         (space-insertion:perform!
+                          document)))
+     (cursor:advance-in! document)
+     (Edits (slice-insertion:perform! document)
+            space-removal unextract)))
+
+#+END_SRC
+
+And if none of the above holds, we simply add the carried
+slice to the document:
+
+#+BEGIN_SRC scheme :noweb-ref Move--drop-on-space-dispatch :noweb no-export
+  (else
+   (Edits (slice-insertion:perform! document)
+          unextract))
+#+END_SRC
+
 
 Finally we can easily explain what ~DraggingTile~ is about:
 
 #+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export
-  (Move target (- x x0) (- y y0) undo)
+  (Move target document (- x x0) (- y y0) undo)
 #+END_SRC
 
 *** Loading, scrolling, splitting, searching
