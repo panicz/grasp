@@ -11888,25 +11888,30 @@ the invocation to its ~expression~:
 We can use the ~cursor-under*~ method to implement vertical
 cursor movement. We want it to preserve the column
 information even if we move to a shorter line (which seems
-to be the standard among text editors):
+to be the standard among text editors), which is why
+~Cursor~ is supposed to store a variable called
+~sticky-column~:
 
 #+BEGIN_SRC scheme :noweb-ref Cursor--operations :noweb no-export
-  (define-private sticky-column ::real -1)
+  (define-internal sticky-column ::real -1)
+#+END_SRC
 
-  (define-private (move-vertically! direction ::int)
+As to the movement itself, it should be implemented
+inside ~DocumentEditor~:
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
+  (define-private (move-cursor-vertically! direction ::int)
+    ::void
     (given ((screen-x ::real screen-y ::real
                       (painter:caret-position)))
-      (when (is sticky-column < 0)
-        (set! sticky-column screen-x))
-      (given ((column ::real sticky-column)
+      (when (is cursor:sticky-column < 0)
+        (set! cursor:sticky-column screen-x))
+      (given ((column ::real cursor:sticky-column)
               (step ::real (* direction
                               (if (is (painter:caret-height) > 0)
                                   (painter:caret-height)
                                   (painter:min-line-height))))
-              (document ::Tile (current-document))
               (bottom ::real (document:height))
-              (cursor ::Cursor (Cursor))
-              (layout ::LayoutState (LayoutState))
               (probe-x ::real (min column
                                    (- (document:width)
                                       (painter:space-width))))
@@ -11915,28 +11920,26 @@ to be the standard among text editors):
                                             (Cursor))))
         (let scan ((probe-y ::real (+ screen-y step)))
           (when (is 0 <= probe-y < bottom)
-            (cursor:clear!)
-            (layout:clear!)
             (unless (given ((probe ::Cursor xp ::real yp ::real
                                    (document:cursor-under*
-                                    probe-x probe-y cursor))
+                                    probe-x probe-y (Cursor)))
                             ((probe:final?))
                             ((isnt probe equal? sticky))
                             ((if (is direction < 0)
                                  (and (probe:precedes? sticky)
-                                      (probe:precedes? (this)))
+                                      (probe:precedes? cursor))
                                  (and (sticky:precedes? probe)
-                                      (self precedes? probe)))))
-                      (assign! probe)
-                      (set! sticky-column column)
+                                      (cursor:precedes? probe)))))
+                      (cursor:assign! probe)
+                      (set! cursor:sticky-column column)
                       #true)
               (scan (+ probe-y step))))))))
 
-  (define (move-up!)
-    (move-vertically! -1))
+  (define (move-cursor-up!)::void
+    (move-cursor-vertically! -1))
 
-  (define (move-down!)
-    (move-vertically! +1))
+  (define (move-cursor-down!)::void
+    (move-cursor-vertically! +1))
 
 #+END_SRC
 
@@ -11953,13 +11956,13 @@ to support it.
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! 'up
             (lambda (code::KeyCode)
-              (let ((cursor ::Cursor (current-cursor)))
-                (cursor:move-up!))))
+              (given ((editor ::DocumentEditor (current-editor)))
+                (editor:move-cursor-up!))))
 
   (set-key! 'down
             (lambda (code::KeyCode)
-              (let ((cursor ::Cursor (current-cursor)))
-                (cursor:move-down!))))
+              (given ((editor ::DocumentEditor (current-editor)))
+                (editor:move-cursor-down!))))
 
 #+END_SRC
 
@@ -12061,6 +12064,17 @@ the given pointer coordinate:
        (cursor:assign! new-cursor)
        #true)))
 
+#+END_SRC
+
+We also need it to be invoked by the ~GRASP~ ~Application~:
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--tap! :noweb no-export
+  (define (tap! finger::byte #;at x::real y::real)::boolean
+    (content:tap! finger x y))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
+  <<GRASP--tap!>>
 #+END_SRC
 
 Still, we need the underlying event system to be able to
@@ -12999,6 +13013,19 @@ method.  Additionally, when the ~Drag~ returned by the
         drag)))
 
 #+END_SRC
+
+Of course, we need to do the same with the ~tap!~ method:
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--tap! :noweb-override yes :noweb no-export
+  (define (tap! finger::byte x::real y::real)::boolean
+    (escape-with return
+      (for layer::Pane in/reverse: overlays
+        (when (layer:tap! finger x y)
+          (return #true)))
+      (content:tap! finger x y)))
+
+#+END_SRC
+
 
 We will also remove it in the ~release!~ method:
 
