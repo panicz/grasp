@@ -11226,8 +11226,6 @@ to out document model, which consists of the
   <<header>>
   (module-name (document elements))
   (import (language-extensions))
-  (import (painter interface))
-  (import (utils debug))
 
   (define-parameter (current-document)::Element
     #!null)
@@ -11414,12 +11412,10 @@ Finally we need some definition of the document's editor:
   (import (language-extensions))
   (import (painter interface))
   (import (input keyboard))
-  (import (kawa regex))
   (import (input interaction))
   (import (document elements))
   (import (document extensions))
   (import (document model))
-  (import (utils debug))
   <<document/editor:dependencies>>
 
   (define-syntax-rule (with-editor-context . actions)
@@ -13056,7 +13052,6 @@ Of course, we need to do the same with the ~tap!~ and
   
 #+END_SRC
 
-
 We will also remove it in the ~release!~ method:
 
 #+BEGIN_SRC scheme :noweb-ref whatever-else-releasing-a-pointer-should-do :noweb no-export
@@ -13068,7 +13063,7 @@ If we're going to drop a ~Tile~ on another ~Tile~, it needs
 to be able to decide whether it is capable of accepting it:
 
 #+BEGIN_SRC scheme :noweb-ref Tile--remaining-methods :noweb no-export
-  (accept another::Tile cursor::Cursor)::(maybe Edit)
+  (accept another::Tile cursor::Cursor document::Element)::(maybe Edit)
 #+END_SRC
 
 In case of ~Comb~, it can ~accept~ another ~Comb~ and append
@@ -13076,15 +13071,16 @@ its content to its front or back (and not accept anything
 else).
 
 #+BEGIN_SRC scheme :noweb-ref Comb--remaining-methods :noweb no-export
-  (define (accept another::Tile cursor::Cursor)::(maybe Edit)
+  (define (accept another::Tile cursor::Cursor document::Element)
+    ::(maybe Edit)
     (given* ((another ::Comb)
-             (document ::Document (current-document))
              (top ::int (cursor:top))
              ((match top
                 (0             (cursor:advance-in! document) #t)
                 (,(last-index) (cursor:retreat-in! document) #t)
                 (n  (WARN "unexpected index: "n) #f)))
-             (space-addition ::Edit (parameterize ((current-cursor cursor))
+             (space-addition ::Edit (parameterize ((current-cursor cursor)
+                                                   (current-document document))
                                       (document:insert-character #\space)))
              (space-removal ::Edit (space-addition:perform! document))
              ((truly (unless (= top 0) (cursor:advance-in! document))))
@@ -13097,9 +13093,9 @@ and that ~Textual~ elements generally accept other textual
 elements and append their content:
 
 #+BEGIN_SRC scheme :noweb-ref Textual--remaining-methods :noweb no-export
-  (define (accept another::Tile cursor::Cursor)::(maybe Edit)
+  (define (accept another::Tile cursor::Cursor document::Element)
+    ::(maybe Edit)
     (given* ((another ::Textual)
-             (document ::Document (current-document))
              (operation ::Edit (AppendCharacters
                                 another:builder
                                 cursor)))
@@ -13111,7 +13107,8 @@ The only exception is the case of atoms, which do not accept
 anything:
 
 #+BEGIN_SRC scheme :noweb-ref Atom--remaining-methods :noweb no-export
-  (define (accept another::Tile cursor::Cursor)::(maybe Edit)
+  (define (accept another::Tile cursor::Cursor document::Element)
+    ::(maybe Edit)
     #!null)
 
 #+END_SRC
@@ -13120,7 +13117,8 @@ When it comes to ~ExpressionComment~, it cannot be selected
 using any cursor, so its implementation is mostly irrelevant.
 
 #+BEGIN_SRC scheme :noweb-ref ExpressionComment--remaining-methods :noweb no-export
-  (define (accept another::Tile cursor::Cursor)::(maybe Edit)
+  (define (accept another::Tile cursor::Cursor document::Element)
+    ::(maybe Edit)
     #!null)
 
 #+END_SRC
@@ -13168,7 +13166,7 @@ the element anywhere, we put the element back.
                      (cond
                       <<Move--drop-on-space-dispatch>>)))
                   (tile::Tile
-                   (match (tile:accept target cursor)
+                   (match (tile:accept target cursor document)
                      (unaccept::Edit
                       (Edits unaccept unextract))
                      (_ #f))))))
@@ -13316,8 +13314,8 @@ Of the above aspects, namely /scrolling the screen/,
 /loading and saving the files/, /splitting the screen/ and
 /searching/, it seems that the one that can affect most of
 the other ones is /splitting the screen/: when we load a
-document, we need to specify, in which pane should be
-displayed. When we scroll it, we are going to scroll a
+document, we need to specify in which pane it should be
+displayed in. When we scroll it, we are going to scroll a
 specific pane. When we search, then -- again -- we expect
 the solution to scroll and highlight a particular pane.
 
