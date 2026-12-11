@@ -13012,9 +13012,32 @@ method.  Additionally, when the ~Drag~ returned by the
           (overlays:add drag))
         drag)))
 
+  (define (second-press! finger::byte x::real y::real)::(maybe Drag)
+    (escape-with return
+      (for layer::Pane in/reverse: overlays
+        (given ((drag-layer ::Drag (layer:second-press! finger x y)))
+          (return drag-layer)))
+      (given ((drag ::Drag (content:second-press! finger x y)))
+        (set! (dragging finger) drag)
+        (given ((drag ::Pane))
+          (overlays:add drag))
+        drag)))
+
+  (define (long-press! finger::byte x::real y::real)::(maybe Drag)
+    (escape-with return
+      (for layer::Pane in/reverse: overlays
+        (given ((drag-layer ::Drag (layer:long-press! finger x y)))
+          (return drag-layer)))
+      (given ((drag ::Drag (content:long-press! finger x y)))
+        (set! (dragging finger) drag)
+        (given ((drag ::Pane))
+          (overlays:add drag))
+        drag)))
+
 #+END_SRC
 
-Of course, we need to do the same with the ~tap!~ method:
+Of course, we need to do the same with the ~tap!~ and
+~double-tap!~ methods:
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--tap! :noweb-override yes :noweb no-export
   (define (tap! finger::byte x::real y::real)::boolean
@@ -13024,6 +13047,13 @@ Of course, we need to do the same with the ~tap!~ method:
           (return #true)))
       (content:tap! finger x y)))
 
+  (define (double-tap! finger::byte x::real y::real)::boolean
+    (escape-with return
+      (for layer::Pane in/reverse: overlays
+        (when (layer:double-tap! finger x y)
+          (return #true)))
+      (content:double-tap! finger x y)))
+  
 #+END_SRC
 
 
