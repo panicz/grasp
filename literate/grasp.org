@@ -82,8 +82,14 @@ of GRASP.
 This document is a work in progress, but it aims to present
 the complete source code for GRASP, and, more importantly,
 instructs its readers how to define new interactive
-extensions. (Currently it only describes document
-representation and keyboard editing)
+extensions. The current progress can be best determined by
+reading the outline/table of contents.
+
+Mind that this work is highly imperfect and it constantly
+evolves. If there are any fragments of it that are unclear
+or you think could be improved, don't hesitate to file an
+issue or send a pull request, or get in touch by some other
+means.
 
 ** About this document
 :PROPERTIES:
@@ -5047,6 +5053,7 @@ CanProvideBasicSizes
   (define-interface CanProvideBasicSizes ()
     (space-width)::real
     (min-line-height)::real
+    <<other-painter-sizes>>
     )
 
 #+END_SRC
@@ -9867,7 +9874,8 @@ method (and do some bookkeeping around that):
   (define-box (screen-up-to-date?)::boolean #f)
 
   (define (render application ::Application
-                  terminal ::LanternaScreen)::void
+                  terminal ::LanternaScreen)
+    ::void
     (let loop ()
       (synchronized screen-up-to-date?
         (while (screen-up-to-date?)
@@ -9887,9 +9895,12 @@ method (and do some bookkeeping around that):
          (painter:clear!)
          (synchronized application
            (application:render!))
-         (if resize
-             (terminal:refresh LanternaScreen:RefreshType:COMPLETE)
-             (terminal:refresh LanternaScreen:RefreshType:DELTA))))
+         (cond
+          (resize
+           <<terminal-resized>>
+           (terminal:refresh LanternaScreen:RefreshType:COMPLETE))
+          (else
+           (terminal:refresh LanternaScreen:RefreshType:DELTA)))))
       (loop)))
 
 #+END_SRC
@@ -11358,7 +11369,7 @@ one example of this, but we will see some others soon.
      <<interaction-capabilities>>
      ))
 
-  (define-interface Pane (Interactive)
+  (define-interface Pane (Interactive <<Pane--capabilities>>)
     (render!)::void
     <<Pane--interface-methods>>)
 
@@ -12286,12 +12297,10 @@ rewrite them to a shared queue, to which the
 ~TouchEventProcessor~, and in particular its implementation
 of the ~Postponed~ interface, is going to add its events.
 
-#+BEGIN_SRC scheme :noweb-ref terminal-input-processing :noweb-override yes
+#+BEGIN_SRC scheme :noweb-ref terminal-input-processing :noweb no-export :noweb-override yes
   (define (rewrite-events terminal::LanternaScreen
                           queue::BlockingQueue)
     ::void
-    ;; if this thread dies, the queue stops filling and EDIT blocks on
-    ;; QUEUE:TAKE for good -- the editor becomes a picture, silently
     (critically
      (while #t
        (let ((event::KeyStroke
@@ -12327,76 +12336,22 @@ of the ~Postponed~ interface, is going to add its events.
                      postpone vicinity: 1)))
       (while #t
         (safely
-         (let ((input (queue:take)))
-           (synchronized application
-            (if (procedure? input)
-               (input)
-               (let* ((key ::KeyStroke input)
-                      (type ::KeyType (key:getKeyType)))
-                 (match type
-                   (,KeyType:MOUSE_EVENT
-                    (let* ((action ::MouseAction
-                                   (as MouseAction key))
-                           (position ::TerminalPosition
-                                     (action:getPosition))
-                           (last-position::Position
-                            (last-known-pointer-position 0))
-                           (left (position:getColumn))
-                           (top (position:getRow)))
-                      (match (action:getActionType)
-                        (,MouseActionType:MOVE
-                         (set! last-position:left left)
-                         (set! last-position:top top))
-                        (,MouseActionType:CLICK_DOWN
-                         (match (action:getButton)
-                           (,MouseButton:Left
-                            (pointer:press!
-                             left top
-                             (current-time-ms)))
-                           (,MouseButton:Right
-                            (set! last-position:left left)
-                            (set! last-position:top top))
-                           (,MouseButton:WheelUp
-                            (set! last-position:left left)
-                            (set! last-position:top top)
-                            (application:key-typed!
-                             (special-key-code
-                              KeyType:PAGE_UP)))
-                           (,MouseButton:WheelDown
-                            (set! last-position:left left)
-                            (set! last-position:top top)
-                            (application:key-typed!
-                             (special-key-code
-                              KeyType:PAGE_DOWN)))
-                           (_
-                            (values))))
-                        (,MouseActionType:DRAG
-                         (pointer:move!
-                          left top
-                          (current-time-ms)))
-
-                        (,MouseActionType:CLICK_RELEASE
-                         (pointer:release!
-                          left top
-                          (current-time-ms)))
-                        (,MouseActionType:SCROLL_UP
-                         (set! last-position:left left)
-                         (set! last-position:top top)
-                         (application:key-typed!
-                          (special-key-code
-                           KeyType:PAGE_UP)))
-                        (,MouseActionType:SCROLL_DOWN
-                         (set! last-position:left left)
-                         (set! last-position:top top)
-                         (application:key-typed!
-                          (special-key-code
-                           KeyType:PAGE_DOWN)))
-                        )))
-                   (_
-                    (parameterize ((unicode-input
-                                    (input-character key)))
-                      (application:key-typed!
-                       (scancode key)))))))))
+         (let loop ()
+           (let ((input (queue:take)))
+             (synchronized application
+               (if (procedure? input)
+                   (input)
+                   (let* ((key ::KeyStroke input)
+                          (type ::KeyType (key:getKeyType)))
+                     (match type
+                       (,KeyType:MOUSE_EVENT
+                        <<terminal-handle-mouse-event>>)
+                       (_
+                        (parameterize ((unicode-input
+                                        (input-character key)))
+                          (application:key-typed! (scancode key)))))))
+               (unless (queue:isEmpty)
+                 (loop)))))
          (synchronized screen-up-to-date?
            (set! (screen-up-to-date?) #f)
            (invoke screen-up-to-date? 'notify))))
@@ -12404,11 +12359,66 @@ of the ~Postponed~ interface, is going to add its events.
 
 #+END_SRC
 
+#+BEGIN_SRC scheme :noweb-ref terminal-handle-mouse-event :noweb no-export
+  (let* ((action ::MouseAction (as MouseAction key))
+         (position ::TerminalPosition (action:getPosition))
+         (last-position::Position (last-known-pointer-position 0))
+         (left (position:getColumn))
+         (top (position:getRow)))
+    (match (action:getActionType)
+      (,MouseActionType:MOVE
+       (set! last-position:left left)
+       (set! last-position:top top))
+      
+      (,MouseActionType:CLICK_DOWN
+       (match (action:getButton)
+         (,MouseButton:Left
+          (pointer:press! left top (current-time-ms)))
+
+         (,MouseButton:Right
+          (set! last-position:left left)
+          (set! last-position:top top))
+
+         (,MouseButton:WheelUp
+          (set! last-position:left left)
+          (set! last-position:top top)
+          (application:key-typed!
+           (special-key-code KeyType:PAGE_UP)))
+
+         (,MouseButton:WheelDown
+          (set! last-position:left left)
+          (set! last-position:top top)
+          (application:key-typed!
+           (special-key-code KeyType:PAGE_DOWN)))
+
+         (_
+          (values))))
+
+      (,MouseActionType:DRAG
+       (pointer:move! left top (current-time-ms)))
+
+      (,MouseActionType:CLICK_RELEASE
+       (pointer:release! left top (current-time-ms)))
+
+      (,MouseActionType:SCROLL_UP
+       (set! last-position:left left)
+       (set! last-position:top top)
+       (application:key-typed!
+        (special-key-code KeyType:PAGE_UP)))
+
+      (,MouseActionType:SCROLL_DOWN
+       (set! last-position:left left)
+       (set! last-position:top top)
+       (application:key-typed!
+        (special-key-code KeyType:PAGE_DOWN)))
+      ))
+#+END_SRC
+
 Of course now that we require another thread, and the
 interface to running the ~edit~ procedure has changed, we
 also need to update the ~<<terminal-runner>>~:
 
-#+BEGIN_SRC scheme :noweb-ref terminal-runner :noweb-override yes
+#+BEGIN_SRC scheme :noweb-ref terminal-runner :noweb no-export :noweb-override yes
   (define* (run application ::Application
                 terminal ::LanternaScreen
                 := (make-terminal-screen))
@@ -12416,6 +12426,7 @@ also need to update the ~<<terminal-runner>>~:
       (with-terminal-screen terminal
         (terminal:clear)
         (terminal:refresh)
+        <<terminal-runner--before-spawning-threads>>
         (let* ((event-queue ::BlockingQueue
                             (ArrayBlockingQueue 16))
                (rewriting (future (rewrite-events
@@ -12452,14 +12463,14 @@ interface with two methods:
 #+BEGIN_SRC scheme :tangle input/pointing-devices.scm :noweb no-export
   (define-interface Drag ()
     (move! x::real y::real dx::real dy::real)::void
-    (drop! x::real y::real vx::real vy::real)::void
+    (drop! destination::Receptive x::real y::real vx::real vy::real)::void
     )
 
   (define-object (NoDrop)::Drag
     (define (move! x::real y::real dx::real dy::real)::void
       #!abstract)
 
-    (define (drop! x::real y::real vx::real vy::real)::void
+    (define (drop! destination::Receptive x::real y::real vx::real vy::real)::void
       (values))
     )
 
@@ -12497,7 +12508,7 @@ movement, and terminating it on pointer release:
 
   (define (release! finger::byte x::real y::real vx::real vy::real)::boolean
     (given ((drag ::Drag (dragging finger)))
-      (drag:drop! x y vx vy)
+      (drag:drop! (this) x y vx vy)
       (unset! (dragging finger))
       <<whatever-else-releasing-a-pointer-should-do>>
       #t))
@@ -12638,7 +12649,9 @@ returns the last result of that method:
       (target:set-size! purported-width purported-height
                                    anchor))
 
-    (define (drop! x::real y::real vx::real vy::real)::void
+    (define (drop! destination::Receptive
+                   x::real y::real vx::real vy::real)
+      ::void
       (given ((undo ::Edit (target:finalize-resize! edit)))
         (document:history:record! undo)))
     )
@@ -13123,12 +13136,32 @@ using any cursor, so its implementation is mostly irrelevant.
 
 #+END_SRC
 
+Mind that the ~drop!~ method doesn't see a ~document~.
+Instead it sees a ~Pane~ below it. Therefore a ~Pane~ must
+be able to ~receive!~ something at some given coordinates:
 
-Now, the most involved part of ~Move~ is its ~drop!~ method,
-which needs to consider whether the target is a ~Space~
-(where we simply insert the element) or a ~Tile~ that can
-~accept~ the dragged one -- and otherwise, if we can't put
-the element anywhere, we put the element back.
+#+BEGIN_SRC scheme :tangle input/pointing-devices.scm :noweb no-export
+  (define-interface Receptive ()
+    (receive! object::Object x::real y::real)::(maybe Object)
+    )
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref Pane--capabilities :noweb no-export
+  Receptive
+#+END_SRC
+
+You can see that we use the type ~Object~ here, because
+~Pane~ doesn't know anything about classes such as ~Element~
+or ~Tile~.  Moreover, the resulting type is ~(maybe
+Object)~, to state explicitly that it can be ~#!null~, but it
+is some ad-hoc contract between the caller and the callee
+(as we will soon find out).
+
+The implementation of ~Move~, and in particular -- ~drop!~
+-- will essentially defer the actual work to the
+~DocumentEditor~'s ~accept~ method, which is expected to
+return two results: the ~Edit~ operation that undoes
+whatever it did, and the ~document~ that was edited:
 
 #+BEGIN_SRC scheme :tangle document/editor.scm :noweb no-export
   (define-object (Move target ::Tile
@@ -13141,41 +13174,61 @@ the element anywhere, we put the element back.
         (lambda ()
           (target:render! (Cursor)))))
 
+    (define (receive! object::Object x::real y::real)
+      ::(maybe Object)
+      #!null)
+
     (define (move! x::real y::real dx::real dy::real)::void
       (increase! x0 by: dx)
       (increase! y0 by: dy))
 
-    (define (drop! x::real y::real vx::real vy::real)::void
+    (define (drop! destination::Receptive x::real y::real
+                   vx::real vy::real)
+      ::void
       (or
-       (given ((cursor ::Cursor _ _ (document:cursor-under*
-                                     x y (Cursor)))
-               (tip ::int (cursor:top))
-               (top ::int (cursor:get -2))
-               (parent ::Element (cursor:target-in/at
-                                  document -2))
-               (host ::Element (cursor:target-in document))
-               (undo::Edit
-                (match host
-                  (space::Space
-                   (given ((slice-insertion ::Edit
-                                            (InsertSlice
-                                             (Comb target)
-                                             cursor))
-                           (index offset (space:fragment-index+offset
-                                          (cursor:top))))
-                     (cond
-                      <<Move--drop-on-space-dispatch>>)))
-                  (tile::Tile
-                   (match (tile:accept target cursor document)
-                     (unaccept::Edit
-                      (Edits unaccept unextract))
-                     (_ #f))))))
-         (document:history:record! undo)
-         #true)
+       (given ((unaccept::Edit document*::Document
+                               (destination:receive! target x y)))
+         (truly
+          (cond
+           ((eq? document document*)
+            (document:history:record!
+             (Edits unaccept unextract)))
+           (else
+            (document:history:record! unextract)
+            (document*:history:record! unaccept)))))
        (unextract:perform! document)))
+
+    <<Move--definition>>
 
     (IgnoreInput))
 
+#+END_SRC
+
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
+  (define (receive! object::Object x::real y::real)
+    ::(maybe (Values Edit Document))
+    (given ((target ::Tile object)
+            (cursor ::Cursor _ _ (document:cursor-under*
+                                  x y (Cursor)))
+            (tip ::int (cursor:top))
+            (top ::int (cursor:get -2))
+            (parent ::Element (cursor:target-in/at
+                               document -2))
+            (host ::Element (cursor:target-in document)))
+      (match host
+        (space::Space
+         (given ((slice-insertion ::Edit
+                                  (InsertSlice
+                                   (Comb target)
+                                   cursor))
+                 (index offset (space:fragment-index+offset
+                                (cursor:top))))
+           (cond
+            <<DocumentEditor--accept-on-space-dispatch>>)))
+        (tile::Tile
+         (given* ((undo ::Edit (tile:accept target cursor document)))
+           (values undo document))))))
 #+END_SRC
 
 When it comes to dropping, we need to consider a few
@@ -13183,7 +13236,7 @@ different cases, specifically to preserve the invariant of
 ~LineComment~ that it always followed by a line break (and
 if there isn't one, we need to add it ourselves):
 
-#+BEGIN_SRC scheme :noweb-ref Move--drop-on-space-dispatch :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--accept-on-space-dispatch :noweb no-export
   ;; dropping LineComment should add a newline (if there
   ;; isn't one yet). In either case, we want to clear the
   ;; space fragment after LineComment
@@ -13207,14 +13260,16 @@ if there isn't one, we need to add it ourselves):
                              (c:push! 0)
                              c)))
           (respace ::Edit (erasure:perform! document)))
-     (EditSequence `(,respace ,removal ,@unbreak ,unextract))))
+     (values
+      (EditSequence `(,respace ,removal ,@unbreak))
+      document)))
 
 #+END_SRC
 
 Likewise, we need to add a line break if we're inserting an
 element into a space that is followed by ~LineComment~:
 
-#+BEGIN_SRC scheme :noweb-ref Move--drop-on-space-dispatch :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--accept-on-space-dispatch :noweb no-export
   ;; dropping after a line comment should move the tile to
   ;; another line (possibly creating it, if it doesn't
   ;; exist)
@@ -13230,9 +13285,10 @@ element into a space that is followed by ~LineComment~:
                              (parameterize ((current-cursor cursor))
                                (space:insert-character #\space)))
             (space-removal ::Edit (space-insertion:perform! document)))
-       (Edits (slice-insertion:perform! document)
-              space-removal
-              unextract)))
+       (values
+        (Edits (slice-insertion:perform! document)
+               space-removal)
+        document)))
     (else
      (cursor:pop!)
      (cursor:push! 0)
@@ -13242,15 +13298,16 @@ element into a space that is followed by ~LineComment~:
           (unbreak ::Edit (break:perform! document)))
        (cursor:pop!)
        (cursor:push! tip)
-       (Edits (slice-insertion:perform! document)
-              unbreak unextract)))))
+       (values
+        (Edits (slice-insertion:perform! document) unbreak)
+        document)))))
 
 #+END_SRC
 
 We also need to preserve another invariant, namely that
 there is a non-zero space between every two atoms:
 
-#+BEGIN_SRC scheme :noweb-ref Move--drop-on-space-dispatch :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--accept-on-space-dispatch :noweb no-export
   ((and (is target instance? Atom)
         (is tip = 0)
         (is top > 0))
@@ -13261,22 +13318,33 @@ there is a non-zero space between every two atoms:
                          (space-insertion:perform!
                           document)))
      (cursor:advance-in! document)
-     (Edits (slice-insertion:perform! document)
-            space-removal unextract)))
+     (values
+      (Edits (slice-insertion:perform! document)
+             space-removal)
+      document)))
 
 #+END_SRC
 
 And if none of the above holds, we simply add the carried
 slice to the document:
 
-#+BEGIN_SRC scheme :noweb-ref Move--drop-on-space-dispatch :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--accept-on-space-dispatch :noweb no-export
   (else
-   (Edits (slice-insertion:perform! document)
-          unextract))
+   (values
+    (slice-insertion:perform! document)
+    document))
 #+END_SRC
 
+Note also that since we now require all implementations of
+~Pane~ to provide the ~receive!~ method, we also need to add
+one to ~GRASP~, to delegate the invocation to its ~content~:
 
-Finally we can easily explain what ~DraggingTile~ is about:
+#+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
+  (define (receive! object::Object x::real y::real)::(maybe Object)
+    (content:receive! object x y))
+#+END_SRC
+
+Finally we can explain what ~DraggingTile~ is about:
 
 #+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export
   (Move target document (- x x0) (- y y0) undo)
@@ -13310,6 +13378,8 @@ very broad topic, and we want to be able to edit files as
 soon as possible, so we will start with a simplified
 solution.
 
+**** Splitting the screen
+
 Of the above aspects, namely /scrolling the screen/,
 /loading and saving the files/, /splitting the screen/ and
 /searching/, it seems that the one that can affect most of
@@ -13319,10 +13389,487 @@ displayed in. When we scroll it, we are going to scroll a
 specific pane. When we search, then -- again -- we expect
 the solution to scroll and highlight a particular pane.
 
+Splitted screen will be represented using an instance of the
+~Split~ class. It takes two panes and a proportion (a value
+between 0.0 and 1.0) of the available area that the first
+pane is going to occupy (after we account for the thickness
+of the bar that separates those panes).
+
+#+BEGIN_SRC scheme :tangle input/splits.scm :mkdirp yes :noweb no-export
+  <<header>>
+  (module-name (input splits))
+  (import (language-extensions))
+  (import (input interaction))
+  (import (input keyboard))
+  (import (input pointing-devices))
+  (import (painter interface))
+
+  (define-enum SplitFocus (First Last))
+
+  (define-object (Split first::Pane last::Pane)::Pane
+    (define proportion ::<0.0-1.0> 0.5)
+
+    (define focus ::SplitFocus SplitFocus:First)
+
+    <<Split--definition>>
+    )
+
+#+END_SRC
+
+Being a ~Pane~, ~Split~ needs to be able to ~render!~ itself,
+which means that it needs to render its both panes separated
+by a bar:
+
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  (define (render!)::void
+    (given ((first-size bar-size last-size (part-sizes)))
+      (with-clip first-size
+        (lambda ()
+          (first:render!)))
+      (with-translation first-size
+        (lambda ()
+          (draw-bar!)))
+      (with-translation (+ first-size bar-size)
+        (lambda ()
+          (with-clip last-size
+            (lambda ()
+              (last:render!)))))))
+
+#+END_SRC
+
+Of course, in order for this to work, we need definitions of
+methods such as ~part-sizes~, ~draw-bar!~, ~with-clip~ or
+~with-translation~. But ~Split~ alone can't give it to us,
+because we should be able to split the screen either
+/horizontally/ or /vertically/.
+
+The problem with these words is that they are ambiguous.
+Does /horizontal split/ mean the arrangement of panes that
+are separated by a horizontal line, or such arrangement that
+both panes would lie on the same /horizon/?
+
+Because of this ambiguity, we are going to define two
+subclasses of ~Split~ -- the first one will be called
+~SplitBeside~, and will arrange the panes /beside/ each
+other, and the second will be called ~SplitBelow~, and it
+will arrange the last pane /below/ the first one. (Sadly
+those names aren't linguistically symmetrical, but I
+couldn't come up with any better ones).
+
+#+BEGIN_SRC scheme :tangle input/splits.scm :noweb no-export
+  (define-object (SplitBeside first::Pane last::Pane)::Pane
+
+    <<SplitBeside--definition>>
+
+    (Split first last))
+
+  (define-object (SplitBelow first::Pane last::Pane)::Pane
+
+    <<SplitBelow--definition>>
+
+    (Split first last))
+
+#+END_SRC
+
+Of course, ~Split~ still needs to provide abstract placeholders
+for these methods:
+
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  (define-protected (part-sizes)::(Values real real real)
+    #!abstract)
+
+  (define-protected (draw-bar!)::void
+    #!abstract)
+
+  (define-protected (with-clip size::real action::(maps () to: ,a))::,a
+    #!abstract)
+
+  (define-protected (with-translation size::real action::(maps () to: ,a))::,a
+    #!abstract)
+
+#+END_SRC
+
+We can easily provide definitions of ~with-translation~ for
+both subclasses:
+
+#+BEGIN_SRC scheme :noweb-ref SplitBeside--definition :noweb no-export
+  (define-protected (with-translation size::real action::(maps () to: ,a))::,a
+    (painter:with-translation size 0 action))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref SplitBelow--definition :noweb no-export
+  (define-protected (with-translation size::real action::(maps () to: ,a))::,a
+    (painter:with-translation 0 size action))
+
+#+END_SRC
+
+but in order to implement ~with-clip~, the ~Split~ needs to
+know its ~width~ and ~height~:
+
+#+BEGIN_SRC scheme :noweb-ref SplitBeside--definition :noweb no-export
+  (define-protected (with-clip size::real action::(maps () to: ,a))::,a
+    (painter:with-clip size height action))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref SplitBelow--definition :noweb no-export
+  (define-protected (with-clip size::real action::(maps () to: ,a))::,a
+    (painter:with-clip width size action))
+
+#+END_SRC
+
+But where does this information come from?
+
+So far, we weren't worried about the screen space too much,
+because things that were drawn beyond the screen simply
+weren't visible. But now classes that implement the ~Pane~
+interface need to know their size, or more specifically, the
+area that belongs to that pane:
+
+#+BEGIN_SRC scheme :noweb-ref Pane--interface-methods :noweb no-export
+  ;; left and top should be provided in the screen coordinates
+  (set-area! left::real top::real width::real height::real)::void
+#+END_SRC
+
+In the terminal client we need to update this information on
+startup
+
+#+BEGIN_SRC scheme :noweb-ref terminal-runner--before-spawning-threads :noweb no-export
+  (let ((size ::TerminalSize (terminal:getTerminalSize)))
+    (application:set-area! 0 0 (size:getColumns) (size:getRows)))
+#+END_SRC
+
+but also whenever the terminal window size has changed:
+
+#+BEGIN_SRC scheme :noweb-ref terminal-resized :noweb no-export
+  (application:set-area! 0 0 (resize:getColumns) (resize:getRows))
+#+END_SRC
+
+Obviously the ~set-area!~ method must be implemented by ~Split~
+
+#+BEGIN_SRC scheme :noweb-ref store-pane-area :noweb no-export
+  (define-protected left ::real 0)
+  (define-protected top ::real 0)
+  (define-protected width ::real 1)
+  (define-protected height ::real 1)
+
+  (define (set-area! x::real y::real w::real h::real)::void
+    (set! left x)
+    (set! top y)
+    (set! width w)
+    (set! height h))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  <<store-pane-area>>
+#+END_SRC
+
+but also by ~GRASP~ and the ~DocumentEditor~:
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
+  <<store-pane-area>>
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
+  (define (set-area! x::real y::real w::real h::real)::void
+    (for layer::Pane in: overlays
+      (layer:set-area! x y w h))
+    (content:set-area! x y w h))
+#+END_SRC
+
+In case of ~Move~ however we can simply ignore that information:
+
+#+BEGIN_SRC scheme :noweb-ref Move--definition :noweb no-export
+  (define (set-area! x::real y::real w::real h::real)::void
+    (values))
+#+END_SRC
+
+In order to be able to determine the width or the height of
+a splitting bar, we need to add this information to the
+~Painter~ interface:
+
+#+BEGIN_SRC scheme :noweb-ref other-painter-sizes :noweb no-export
+  (split-bar-width)::real
+  (split-bar-height)::real
+#+END_SRC
+
+At this point it is sufficient that we implement these methods
+in ~CharPainter~:
+
+#+BEGIN_SRC scheme :noweb-ref CharPainter--body :noweb no-export
+  (define (split-bar-width)::real (as int 1))
+  (define (split-bar-height)::real (as int 1))
+#+END_SRC
+
+But of course in addition to merely providing sizes, we also
+need to be able to draw these bars on the screen:
+
+#+BEGIN_SRC scheme :noweb-ref painter-capabilities :noweb no-export
+CanRenderLines
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref painter-subinterfaces :noweb no-export
+  (define-interface CanRenderLines ()
+    (draw-horizontal-split! width::real)::void
+    (draw-vertical-split! height::real)::void
+    <<other-painter-line-rendering-methods>>
+    )
+
+#+END_SRC
+
+and again, at this moment it is sufficient to provide
+implementations for ~CharPainter~:
+
+#+BEGIN_SRC scheme :noweb-ref CharPainter--body :noweb no-export
+  (define (draw-horizontal-split! width::real)::void
+    (for i ::int from: 0 below: width
+         (put! #\█ i 0)))
+
+  (define (draw-vertical-split! height::real)::void
+    (for i ::int from: 0 below: height
+         (put! #\█ 0 i)))
+#+END_SRC
+
+This allows us to define the ~draw-bar!~ method for both
+subclasses of ~Split~:
+
+#+BEGIN_SRC scheme :noweb-ref SplitBeside--definition :noweb no-export
+  (define-protected (draw-bar!)::void
+    (painter:draw-vertical-split! height))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref SplitBelow--definition :noweb no-export
+  (define-protected (draw-bar!)::void
+    (painter:draw-horizontal-split! width))
+
+#+END_SRC
+
+We are also ready to define the ~part-sizes~ methods:
+
+#+BEGIN_SRC scheme :noweb-ref SplitBeside--definition :noweb no-export
+  (define-protected (part-sizes)::(Values real real real)
+    (let* ((bar-width ::real (painter:split-bar-width))
+           (width* ::real (- width bar-width))
+           (first-width ::real (ceiling (* proportion width*)))
+           (last-width ::real (- width* first-width)))
+      (values first-width bar-width last-width)))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref SplitBelow--definition :noweb no-export
+  (define-protected (part-sizes)::(Values real real real)
+    (let* ((bar-height ::real (painter:split-bar-height))
+           (height* ::real (- height bar-height))
+           (first-height ::real (ceiling (* proportion height*)))
+           (last-height ::real (- height* first-height)))
+      (values first-height bar-height last-height)))
+
+#+END_SRC
+
+We have the ~set-area!~ method defined for the ~Split~
+class, but it does not update its children methods (because
+it doesn't know how). But we can fix that!
+
+#+BEGIN_SRC scheme :noweb-ref SplitBeside--definition :noweb no-export
+  (define (set-area! x::real y::real w::real h::real)::void
+    (super set-area! x y w h)
+    (given ((first-width bar-width last-width (part-sizes)))
+      (first:set-area! left top first-width height)
+      (last:set-area! (+ left first-width bar-width) top
+                      last-width height)))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref SplitBelow--definition :noweb no-export
+  (define (set-area! x::real y::real w::real h::real)::void
+    (super set-area! x y w h)
+    (given ((first-height bar-height last-height (part-sizes)))
+      (first:set-area! left top width first-height)
+      (last:set-area! left (+ top first-height bar-height)
+                      width last-height)))
+
+#+END_SRC
 
 
+So far, we've managed to deal with rendering. But we also
+need to handle input events.
 
+The case of the ~key-typed!~ method is the simplest -- we
+simply pass it on to either pane, depending on the ~focus~.
 
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  (define (key-typed! key-code::KeyCode)::boolean
+    (match focus
+      (,SplitFocus:First
+       (first:key-typed! key-code))
+      (,SplitFocus:Last
+       (last:key-typed! key-code))))
+#+END_SRC
+
+As to the pointer-related operations, they are more complex,
+because they need to account for the coordinates.
+
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  (define (tap! finger::byte x::real y::real)::boolean
+    (given ((first-size bar-size last-size (part-sizes))
+            (position (tracked-coordinate x y)))
+      (cond
+       ((is position < first-size)
+        (set! focus SplitFocus:First)
+        (first:tap! finger x y))
+       ((is position >= (+ first-size bar-size))
+        (set! focus SplitFocus:Last)
+        (given ((dx dy (coordinate-shifts (+ first-size bar-size))))
+          (last:tap! finger (- x dx) (- y dy))))
+       (else
+        #false))))
+
+#+END_SRC
+
+where, again, ~tracked-coordinate~ and ~coordinate-shifts~
+are abstract methods in ~Split~
+
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  (define-protected (tracked-coordinate x::real y::real)::real
+    #!abstract)
+
+  (define-protected (coordinate-shifts  shift::real)
+    ::(Values real real)
+    #!abstract)
+
+#+END_SRC
+
+and with concrete implementations in its specializations:
+
+#+BEGIN_SRC scheme :noweb-ref SplitBeside--definition :noweb no-export
+  (define-protected (tracked-coordinate x::real y::real)::real
+    x)
+
+  (define-protected (coordinate-shifts shift::real)
+    ::(Values real real)
+    (values shift 0))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref SplitBelow--definition :noweb no-export
+  (define-protected (tracked-coordinate x::real y::real)::real
+    y)
+
+  (define-protected (coordinate-shifts shift::real)
+    ::(Values real real)
+    (values 0 shift))
+
+#+END_SRC
+
+The presence of these functions also allows us to complete
+the definition of ~Split~'s ~set-area!~ method to propagate
+it to ~first~ and ~last~:
+
+#+BEGIN_SRC scheme :noweb-ref Split-set-components-area :noweb no-export
+  (given ((first-size bar-size last-size (part-sizes)))
+    (first:set-area! left top first-width first-height)
+    (last:set-area! (+ left first-width bar-size)
+                    (+ top first-height bar-size)
+#+END_SRC
+
+As to ~double-tap!~, its implementation is nearly identical:
+
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  (define (double-tap! finger::byte x::real y::real)::boolean
+    (given ((first-size bar-size last-size (part-sizes))
+            (position (tracked-coordinate x y)))
+      (cond
+       ((is position < first-size)
+        (set! focus SplitFocus:First)
+        (first:double-tap! finger x y))
+       ((is position >= (+ first-size bar-size))
+        (set! focus SplitFocus:Last)
+        (given ((dx dy (coordinate-shifts (+ first-size bar-size))))
+          (last:double-tap! finger (- x dx) (- y dy))))
+       (else
+        #false))))
+
+#+END_SRC
+
+As to ~press!~, ~second-press!~ and ~long-press!~, they are
+slightly more involved, because they need to inform the
+~Drag~ object received from the ~last~ pane about the
+coordinate shift. Also, in case of ~press!~, we'd like to
+receive a ~Drag~ that would allow us to change the
+~proportion~ of the current ~Split~ if we press on its bar.
+
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  (define (press! finger::byte x::real y::real)::(maybe Drag)
+    (given* ((first-size bar-size last-size (part-sizes))
+             (position (tracked-coordinate x y)))
+      (cond
+       ((is position < first-size)
+        (set! focus SplitFocus:First)
+        (first:press! finger x y))
+       ((is position < (+ first-size bar-size))
+        #!null
+        #;(ResizeSplit x y (this)))
+       (else
+        (set! focus SplitFocus:Last)
+        (given* ((dx dy (coordinate-shifts (+ first-size bar-size))))
+          (last:press! finger (- x dx) (- y dy)))))))
+
+  (define (second-press! finger::byte x::real y::real)::(maybe Drag)
+    (given* ((first-size bar-size last-size (part-sizes))
+             (position (tracked-coordinate x y)))
+      (cond
+       ((is position < first-size)
+        (set! focus SplitFocus:First)
+        (first:second-press! finger x y))
+       ((is position < (+ first-size bar-size))
+        #!null)
+       (else
+        (set! focus SplitFocus:Last)
+        (given* ((dx dy (coordinate-shifts (+ first-size bar-size))))
+          (last:second-press! finger (- x dx) (- y dy)))))))
+
+  (define (long-press! finger::byte x::real y::real)::(maybe Drag)
+    (given* ((first-size bar-size last-size (part-sizes))
+             (position (tracked-coordinate x y)))
+      (cond
+       ((is position < first-size)
+        (set! focus SplitFocus:First)
+        (first:long-press! finger x y))
+       ((is position < (+ first-size bar-size))
+        #!null)
+       (else
+        (set! focus SplitFocus:Last)
+        (given* ((dx dy (coordinate-shifts (+ first-size bar-size))))
+          (last:long-press! finger (- x dx) (- y dy)))))))
+
+#+END_SRC
+
+We also need to define the ~Pane~'s ~receive!~ method:
+
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  (define (receive! object::Object x::real y::real)::(maybe Object)
+    (given* ((first-size bar-size last-size (part-sizes))
+             (position (tracked-coordinate x y)))
+      (cond
+       ((is position < first-size)
+        (first:receive! object x y))
+       ((is position >= (+ first-size bar-size))
+        (given* ((dx dy (coordinate-shifts
+                         (+ first-size bar-size))))
+          (last:receive! object (- x dx) (- y dy))))
+       (else
+        #!null))))
+
+#+END_SRC
+
+And our application must import the new module:
+
+#+BEGIN_SRC scheme :noweb-ref test/interactive/modular-editing:dependencies :noweb no-export
+  (import (input splits))
+#+END_SRC
 
 
 #+BEGIN_COMMENT
