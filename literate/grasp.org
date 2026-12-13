@@ -160,7 +160,7 @@ As a matter of fact, it is a common adage among Lisp and
 Scheme programmers that in order to build a program, it is
 usually most convenient to first construct a language suited
 for building that program - which is exactly what we're
-going to do in the first chapter of this book.
+going to do in the first part of this book.
 
 ***** Technical remarks
 
@@ -242,113 +242,6 @@ transform consisting of a single rewrite rule:
           <substitution>))))))
 
 #+END_SRC
-
-While it may yet be unclear why the above macro can be useful,
-consider that if we had it available, we could have defined it
-in terms of itself in the following way:
-
-#+BEGIN_SRC scheme :tangle no
-(define-syntax-rule (define-syntax-rule <keyword> . <arguments>)
-  (define-syntax <keyword>
-    (syntax-rules ()
-      ((<keyword> . <arguments>)
-       <substitution>))))
-
-#+END_SRC
-
-Of course, if we had the ~define-syntax-rule~ form
-available, there would be no need for defining it!
-
-**** The ~comment~ macro
-
-We can now use it for defining our first utility macro,
-namely ~comment~ - which discards all of its arguments.
-
-#+BEGIN_SRC scheme :tangle language-extensions.scm :comment org
-(define-syntax-rule (comment . <anything>)
-  (values))
-
-#+END_SRC
-
-This macro allows us to include some invalid code inside
-program text, without the risk of crashing the program. For
-example, we could include the content of the first snippet
-from this section inside our ~comment~ form:
-
-#+BEGIN_SRC scheme :tangle language-extensions.scm
-;; this code is valid, even though the code
-;; inside the ~comment~ form is not - that's
-;; because it will be discarded according to
-;; our earlier definition of the ~comment~
-;; macro!
-(comment
- (define-syntax <defined-keyword>
-   (syntax-rules (<keywords> ...)
-    (<pattern-1> <template-1>)
-    (<pattern-2> <template-2>)
-    ...)))
-
-#+END_SRC
-
-(Mind that this macro isn't strictly neccessary in Scheme,
-because it supports expression comment read syntax: it is
-sufficient to write ~#;~ before an expression in order for
-it to be ignored by the Scheme reader.)
-
-We can define a nearly identical macro called ~TODO~ to
-temporarily mark things in our program that haven't been
-implemented yet:
-
-#+BEGIN_SRC scheme :tangle language-extensions.scm :comment org
-(define-syntax-rule (TODO . <anything>)
-  (values))
-
-#+END_SRC
-
-**** The ~assert~ macro
-
-An assertion is a belief about a certain state of
-affairs. In the context of programming assertions are often
-expressed using the ~assert~ construct.
-
-Since it is important to us to discover any false beliefs
-that we might have, the typical interpretation of asserting
-a false belief is to raise an error and stop the program:
-
-#+BEGIN_SRC scheme :tangle language-extensions.scm
-  (define failed-assertion
-    (make-parameter
-     (lambda (proposition)
-       (error "Assertion failed: "proposition))))
-
-  (define-syntax-rule (assert proposition)
-    (unless proposition
-      ((failed-assertion) 'proposition)))
-
-#+END_SRC
-
-**** The ~surely~ macro
-Assertions have a somewhat weird status in programming:
-their behavior seems to depend on configuration of the
-environment, and in some programming languages they tend to
-be ignored. It is therefore considered a bad practice, for
-example, to perform effectful operations inside assertions,
-or even consider the values of the ~assert~ statements.
-
-For this reason we introduce another form, called ~surely~.
-It differs from ~assert~ in those two respects:
-- the effects in its argument are guaranteed to be performed
-- non-false/non-null return value will become the value
-  of the entire expression
-- the false/null value will raise an error
-
-#+BEGIN_SRC scheme :tangle language-extensions.scm
-  (define-syntax-rule (surely proposition)
-    (or proposition
-        (error "Assertion failed: "'proposition)))
-
-#+END_SRC
-
 
 **** The ~e.g.~ macro
 
@@ -465,6 +358,55 @@ that are capable of returning multiple values:
 (e.g. (values 1 2 3) ===> 1 2 3)
 
 (e.g. (values) ===>)
+
+#+END_SRC
+
+**** The ~assert~ macro
+
+An assertion is a belief about a certain state of
+affairs. In the context of programming assertions are often
+expressed using the ~assert~ construct.
+
+Since it is important to us to discover any false beliefs
+that we might have, the typical interpretation of asserting
+a false belief is to raise an error and stop the program.
+
+But as we want this behavior to be configurable, we're also
+going to wrap it in a parameter that can be adjusted by the
+caller:
+
+#+BEGIN_SRC scheme :tangle language-extensions.scm
+  (define failed-assertion
+    (make-parameter
+     (lambda (proposition)
+       (error "Assertion failed: "proposition))))
+
+  (define-syntax-rule (assert proposition)
+    (unless proposition
+      ((failed-assertion) 'proposition)))
+
+#+END_SRC
+
+**** The ~surely~ macro
+
+Assertions have a somewhat weird status in programming:
+their behavior seems to depend on configuration of the
+environment, and in some programming languages they tend to
+be ignored. It is therefore considered a bad practice, for
+example, to perform effectful operations inside assertions,
+or even consider the values of the ~assert~ statements.
+
+For this reason we introduce another form, called ~surely~.
+It differs from ~assert~ in those two respects:
+- the effects in its argument are guaranteed to be performed
+- non-false/non-null return value will become the value
+  of the entire expression
+- the false/null value will always raise an error
+
+#+BEGIN_SRC scheme :tangle language-extensions.scm
+  (define-syntax-rule (surely proposition)
+    (or proposition
+        (error "Assertion failed: "'proposition)))
 
 #+END_SRC
 
@@ -13416,6 +13358,8 @@ of the bar that separates those panes).
 
 #+END_SRC
 
+***** Rendering a ~Split~
+
 Being a ~Pane~, ~Split~ needs to be able to ~render!~ itself,
 which means that it needs to render its both panes separated
 by a bar:
@@ -13693,6 +13637,7 @@ it doesn't know how). But we can fix that!
 
 #+END_SRC
 
+***** Propagating input events
 
 So far, we've managed to deal with rendering. But we also
 need to handle input events.
@@ -13870,6 +13815,9 @@ And our application must import the new module:
 #+BEGIN_SRC scheme :noweb-ref test/interactive/modular-editing:dependencies :noweb no-export
   (import (input splits))
 #+END_SRC
+
+
+
 
 
 #+BEGIN_COMMENT
