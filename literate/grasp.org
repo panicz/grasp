@@ -798,6 +798,7 @@ our code:
   (define-alias Comparable java.lang.Comparable)
 
   (define-alias Class java.lang.Class)
+  (define-syntax-rule (SubclassOf . SuperClasses) Class)
 
   (define-alias InputStream java.io.InputStream)
   (define-alias Process java.lang.Process)
@@ -1197,16 +1198,47 @@ macro cannot see the methods of a parent class.
     (lambda (stx)
       (syntax-case stx (:: define define-private define-internal
                            define-protected define-static delegate
-                           delegate-internal specialize mix-in)
+                           delegate-internal specialize mix-in
+                           unquote)
 
-        ((object-definition (object-name . args)
+        ((object-definition (object-name args ...)
+                            (,arg :: type . rest)
+                            supers
+                            slots
+                            methods
+                            initializers
+                            spec)
+         #'(object-definition (object-name args ... arg :: type)
+                              rest
+                              supers
+                              slots
+                              methods
+                              initializers
+                              spec))
+
+        ((object-definition (object-name args ...)
+                            (,arg . rest)
+                            supers
+                            slots
+                            methods
+                            initializers
+                            spec)
+         #'(object-definition (object-name args ... arg)
+                              rest
+                              supers
+                              slots
+                              methods
+                              initializers
+                              spec))
+
+        ((object-definition (object-name args ...)
                             (arg :: type . rest)
                             supers
                             (slots ...)
                             methods
                             (initializers ...)
                             spec)
-         #'(object-definition (object-name . args)
+         #'(object-definition (object-name args ... arg :: type)
                               rest
                               supers
                               (slots ... (arg :: type))
@@ -1216,14 +1248,14 @@ macro cannot see the methods of a parent class.
                                (slot-set! (this) 'arg arg))
                               spec))
 
-        ((object-definition (object-name . args)
+        ((object-definition (object-name args ...)
                             (arg . rest)
                             supers
                             (slots ...)
                             methods
                             (initializers ...)
                             spec)
-         #'(object-definition (object-name . args)
+         #'(object-definition (object-name args ... arg)
                               rest
                               supers
                               (slots ... (arg))
@@ -1673,7 +1705,7 @@ macro cannot see the methods of a parent class.
                 slots ... methods ...
                 ((*init*)
                  initializer initializers ...)))))
-        
+
 
         ((object-definition (object-name . args)
                             ()
@@ -1802,7 +1834,7 @@ macro cannot see the methods of a parent class.
                           (mixin-definitions ... ,@spec))))
 
   (define-syntax-rule (define-object (object-name . args) . spec)
-    (object-definition (object-name . args)
+    (object-definition (object-name)
                        #;args
                        args
                        #;supers
@@ -10368,7 +10400,7 @@ and its implementation of ~unwrap~ is rather trivial:
         (parent:put! (- top 1) new-expression)
         (Replace new-expression old-expression cursor))))
 
-  (define-object (Wrap ClassConstructor ::Class
+  (define-object (Wrap ClassConstructor ::(SubclassOf Wrapping)
                        cursor ::Cursor)
     ::Edit
     (define-internal (position)::Cursor
@@ -11311,7 +11343,9 @@ one example of this, but we will see some others soon.
      <<interaction-capabilities>>
      ))
 
-  (define-interface Pane (Interactive <<Pane--capabilities>>)
+  (define-interface Pane (Interactive
+                          <<Pane--capabilities>>
+                          )
     (render!)::void
     <<Pane--interface-methods>>)
 
@@ -11421,6 +11455,7 @@ to hold a reference to ~DocumentEditor~ (or some other
   (import (language-extensions))
   (import (input interaction))
   (import (input keyboard))
+  (import (utils debug))
   <<input/application:dependencies>>
 
   (define-object (GRASP content::Pane)::Application
@@ -11437,14 +11472,18 @@ to hold a reference to ~DocumentEditor~ (or some other
       (let ((code ::KeyCode (keychord-code key-name)))
         (set! (key-bindings code) handler)))
 
+    (define (initialize-key-bindings!)::void
+      <<GRASP--initialize-key-bindings!>>)
+
     <<GRASP--render!>>
 
     <<GRASP--key-typed!>>
 
     <<GRASP--definition>>
 
-    (IgnoreInput)
-    <<GRASP--initialization>>)
+    <<GRASP--base-class>>
+    <<GRASP--initialization>>
+    (initialize-key-bindings!))
 
 #+END_SRC
 
@@ -11464,10 +11503,19 @@ it to the ~content~ (at least for now):
         (content:key-typed! key-code)))
 #+END_SRC
 
+At this moment, we will provide ~(IgnoreInput)~ as GRASP's
+base class, so that we can postpone the implementation of
+input handling methods -- but we might revisit that decision
+in the future:
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--base-class :noweb no-export
+  (IgnoreInput)
+#+END_SRC
+
 We're also going to move the ~<<exit-key-bindings>>~ to
 ~<<GRASP--initialization>>~:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP--initialization :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref GRASP--initialize-key-bindings! :noweb no-export
   <<exit-key-bindings>>
 #+END_SRC
 
@@ -13281,9 +13329,13 @@ Note also that since we now require all implementations of
 ~Pane~ to provide the ~receive!~ method, we also need to add
 one to ~GRASP~, to delegate the invocation to its ~content~:
 
-#+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref GRASP--receive! :noweb no-export
   (define (receive! object::Object x::real y::real)::(maybe Object)
     (content:receive! object x y))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
+  <<GRASP--receive!>>
 #+END_SRC
 
 Finally we can explain what ~DraggingTile~ is about:
@@ -13349,9 +13401,9 @@ of the bar that separates those panes).
   (define-enum SplitFocus (First Last))
 
   (define-object (Split first::Pane last::Pane)::Pane
-    (define proportion ::<0.0-1.0> 0.5)
+    (define-internal proportion ::<0.0-1.0> 0.5)
 
-    (define focus ::SplitFocus SplitFocus:First)
+    (define-internal focus ::SplitFocus SplitFocus:First)
 
     <<Split--definition>>
     )
@@ -13400,14 +13452,20 @@ will arrange the last pane /below/ the first one. (Sadly
 those names aren't linguistically symmetrical, but I
 couldn't come up with any better ones).
 
+Also note that we're using commas in the argument names:
+they prevent constructor arguments from becoming the fields
+of the class (in order to prevent them from shadowing the
+fields ~first~ and ~last~ from the ~Split~ class, because
+that would be problematic, and could lead to subtle bugs).
+
 #+BEGIN_SRC scheme :tangle input/splits.scm :noweb no-export
-  (define-object (SplitBeside first::Pane last::Pane)::Pane
+  (define-object (SplitBeside ,first::Pane ,last::Pane)::Pane
 
     <<SplitBeside--definition>>
 
     (Split first last))
 
-  (define-object (SplitBelow first::Pane last::Pane)::Pane
+  (define-object (SplitBelow ,first::Pane ,last::Pane)::Pane
 
     <<SplitBelow--definition>>
 
@@ -13517,7 +13575,16 @@ but also by ~GRASP~ and the ~DocumentEditor~:
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
+  (define-protected left ::real 0)
+  (define-protected top ::real 0)
+  (define-protected width ::real 1)
+  (define-protected height ::real 1)
+
   (define (set-area! x::real y::real w::real h::real)::void
+    (set! left x)
+    (set! top y)
+    (set! width w)
+    (set! height h)
     (for layer::Pane in: overlays
       (layer:set-area! x y w h))
     (content:set-area! x y w h))
@@ -13755,8 +13822,7 @@ receive a ~Drag~ that would allow us to change the
         (set! focus SplitFocus:First)
         (first:press! finger x y))
        ((is position < (+ first-size bar-size))
-        #!null
-        #;(ResizeSplit x y (this)))
+        <<Split--bar-press!>>)
        (else
         (set! focus SplitFocus:Last)
         (given* ((dx dy (coordinate-shifts (+ first-size bar-size))))
@@ -13792,9 +13858,16 @@ receive a ~Drag~ that would allow us to change the
 
 #+END_SRC
 
+For the time being, pressing the bar won't do anything (but
+it might in the future):
+
+#+BEGIN_SRC scheme :noweb-ref Split--bar-press! :noweb no-export
+  #!null
+#+END_SRC
+
 We also need to define the ~Pane~'s ~receive!~ method:
 
-#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref Split--receive! :noweb no-export
   (define (receive! object::Object x::real y::real)::(maybe Object)
     (given* ((first-size bar-size last-size (part-sizes))
              (position (tracked-coordinate x y)))
@@ -13810,14 +13883,162 @@ We also need to define the ~Pane~'s ~receive!~ method:
 
 #+END_SRC
 
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  <<Split--receive!>>
+#+END_SRC
+
 And our application must import the new module:
 
-#+BEGIN_SRC scheme :noweb-ref test/interactive/modular-editing:dependencies :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref input/application:dependencies :noweb no-export
   (import (input splits))
 #+END_SRC
 
+***** Hooking it up
 
+At this moment we have a presumably working implementation
+of ~Split~. However, we need to be able to create and remove
+splits.
 
+Let's ignore for a moment the question of grounding, and
+think about splits that are embedded in other splits. If we
+want to split such a ~Split~, we check whether the ~Pane~
+~under-focus~ is also a ~Split~ -- if it is, we descend
+recursively, and otherwise we create a new ~Split~ that
+whose ~first~ part is the old ~Pane~, and whose ~last~ part
+is its ~clone~.
+
+#+BEGIN_SRC scheme :noweb-ref split-with!--method-definition :noweb no-export
+  (define (split-with! SplitType::(SubclassOf Split))::void
+    (match (under-focus)
+      (split::Split
+       (split:split-with! SplitType))
+      (target::Pane
+       (set-under-focus! (SplitType target (copy target)))
+       (set-area! left top width height))))
+
+#+END_SRC
+
+When it comes to /unsplitting/, we need to check whether the
+~Pane~ ~under-focus~ is also a ~Split~. If it is, then we
+need to check its ~Pane~ ~under-focus~, and if it's a
+regular ~Pane~, we set it as our ~Pane~ ~under-focus~, but
+it it is a ~Split~, we ~unsplit!~ it recursively.
+
+#+BEGIN_SRC scheme :noweb-ref unsplit!--method-definition :noweb no-export
+  (define (unsplit!)::void
+    (given ((split ::Split (under-focus)))
+      (match (split:under-focus)
+        (another::Split
+         (split:unsplit!))
+        (terminal::Pane
+         (set-under-focus! terminal)))))
+  
+#+END_SRC
+
+Both these methods lean on the presence of ~under-focus~
+and ~set-under-focus!~ that we can easily provide:
+
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  (define (under-focus)::Pane
+    (match focus
+      (,SplitFocus:First first)
+      (,SplitFocus:Last last)))
+
+  (define (set-under-focus! pane::Pane)::void
+    (match focus
+      (,SplitFocus:First
+       (set! first pane))
+      (,SplitFocus:Last
+       (set! last pane))))
+
+  <<split-with!--method-definition>>
+  <<unsplit!--method-definition>>  
+#+END_SRC
+
+But we still need to ground these operations somewhere.  And
+it turns out that we can simply add the ~under-focus~ and
+~set-under-focus!~ methods to the ~GRASP~ class itself, and
+then reuse the definitions of ~split-with!~ and ~unsplit!~
+methods intact:
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
+  (define (under-focus)::Pane
+    content)
+
+  (define (set-under-focus! pane::Pane)::void
+    (set! content pane))
+
+  <<split-with!--method-definition>>
+  <<unsplit!--method-definition>>
+#+END_SRC
+
+One thing that is still missing is the requirement that
+every ~Pane~ is ~Clonable~:
+
+#+BEGIN_SRC scheme :noweb-ref Pane--capabilities :noweb no-export
+  Cloneable
+#+END_SRC
+
+but to fulfill it, we need to review all of the
+implementations of ~Pane~ that we wrote so far, namely
+~DocumentEditor~, ~GRASP~, ~Move~ and ~Split~ (although in
+practice only the ~DocumentEditor~ matters currently):
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
+  (define (clone)
+    (let ((another ::DocumentEditor (DocumentEditor)))
+      (set! another:document document)
+      (set! another:cursor (copy cursor))
+      another))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
+  (define (clone)
+    (GRASP content))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref Move--definition :noweb no-export
+  (define (clone)
+    (Move target document x0 y0 unextract))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
+  (define (clone)
+    (Split first last))
+#+END_SRC
+
+At this point the only thing that's left is to bind
+~split-with!~ and ~unsplit!~ to keyboard. We're going to use
+~(ctrl t)~ and ~(alt t)~ for making splits, and ~(ctrl alt
+t)~ for removing them (because the shape of the letter ~T~
+resembles a split)
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--initialize-key-bindings! :noweb no-export
+  (set-key! '(ctrl t)
+    (lambda (key-code::KeyCode)
+      (self split-with! SplitBeside)))
+
+  (set-key! '(alt t)
+    (lambda (key-code::KeyCode)    
+      (self split-with! SplitBelow)))
+
+  (set-key! '(ctrl alt t)
+    (lambda (key-code::KeyCode)    
+      (self unsplit!)))
+
+#+END_SRC
+
+We can also see that when we ~SplitBeside~ and try to drag
+some expression from the right ~Pane~, it ends up shifted
+(as if it was picked up from the left ~Pane~). This is
+because the ~Move~ object uses the screen coordinates, but
+it is created using its ~Pane~'s coordinates. Fortunately,
+since now ~DocumentEditor~ stores its screen area, the
+translation is fairly straightforward:
+
+#+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export :noweb-override yes
+  (Move target document (+ (the left) (- x x0)) (+ (the top) (- y y0)) undo)
+#+END_SRC
 
 
 #+BEGIN_COMMENT
