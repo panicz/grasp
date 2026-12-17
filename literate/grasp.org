@@ -3964,18 +3964,18 @@ is ambiguous.
       ('() '())
       (`(,head . ,tail)
        (if (uncool? head)
-  	 (remove! uncool? tail)
-  	 (let loop ((elements from))
-  	   (match elements
-  	     (`(,first ,next . ,rest)
-  	      (cond
-  	       ((uncool? next)
-  		(set-cdr! elements rest)
-  		(loop elements))
-  	       (else
-  		(loop (cdr elements)))))
-  	     (_
-  	      from)))))))
+         (remove! uncool? tail)
+         (let loop ((elements from))
+           (match elements
+             (`(,first ,next . ,rest)
+              (cond
+               ((uncool? next)
+                (set-cdr! elements rest)
+                (loop elements))
+               (else
+                (loop (cdr elements)))))
+             (_
+              from)))))))
 
   (e.g. (remove! odd? (list 1 1 2 3 5 6 7 9))
         ===> (2 6))
@@ -4000,6 +4000,9 @@ is ambiguous.
     (java.lang.System:currentTimeMillis))
 
   (define-alias hypotenuse java.lang.Math:hypot)
+
+  (define (clamp lo x hi)
+    (max lo (min x hi)))
 
   (define (nearby-int x ::real)::int
     (as int (round x)))
@@ -4069,9 +4072,9 @@ is ambiguous.
   (define (drop k::integer #;elements-from s::list)::list
     (escape-with return
       (for i::int from: 0 below: k
-  	 (when (null? s)
-  	   (return s))
-  	 (set! s (cdr s)))
+         (when (null? s)
+           (return s))
+         (set! s (cdr s)))
       (return s)))
 
   (e.g.
@@ -4079,7 +4082,7 @@ is ambiguous.
 
   (e.g.
    (drop 6 '(1 2 3 4)) ===> ())
-  
+
   (define (prefix? a::Iterable b::Iterable)::boolean
     (let ((ai ::Iterator (a:iterator))
         (bi ::Iterator (b:iterator)))
@@ -13198,14 +13201,14 @@ whatever it did, and the ~document~ that was edited:
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
   (define (receive! object::Object x::real y::real)
     ::(maybe (Values Edit Document))
-    (given ((target ::Tile object)
-            (cursor ::Cursor _ _ (document:cursor-under*
-                                  x y (Cursor)))
-            (tip ::int (cursor:top))
-            (top ::int (cursor:get -2))
-            (parent ::Element (cursor:target-in/at
-                               document -2))
-            (host ::Element (cursor:target-in document)))
+    (given* ((target ::Tile object)
+             (cursor ::Cursor _ _ (document:cursor-under*
+                                   x y (Cursor)))
+             (tip ::int (cursor:top))
+             (top ::int (cursor:get -2))
+             (parent ::Element (cursor:target-in/at
+                                document -2))
+             (host ::Element (cursor:target-in document)))
       (match host
         (space::Space
          (given ((slice-insertion ::Edit
@@ -13331,7 +13334,10 @@ one to ~GRASP~, to delegate the invocation to its ~content~:
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--receive! :noweb no-export
   (define (receive! object::Object x::real y::real)::(maybe Object)
-    (content:receive! object x y))
+    (match object
+      <<GRASP--receive!-match-object>>
+      (_
+       (content:receive! object x y))))
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
@@ -13745,10 +13751,10 @@ where, again, ~tracked-coordinate~ and ~coordinate-shifts~
 are abstract methods in ~Split~
 
 #+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
-  (define-protected (tracked-coordinate x::real y::real)::real
+  (define-internal (tracked-coordinate x::real y::real)::real
     #!abstract)
 
-  (define-protected (coordinate-shifts  shift::real)
+  (define-internal (coordinate-shifts  shift::real)
     ::(Values real real)
     #!abstract)
 
@@ -13757,20 +13763,20 @@ are abstract methods in ~Split~
 and with concrete implementations in its specializations:
 
 #+BEGIN_SRC scheme :noweb-ref SplitBeside--definition :noweb no-export
-  (define-protected (tracked-coordinate x::real y::real)::real
+  (define-internal (tracked-coordinate x::real y::real)::real
     x)
 
-  (define-protected (coordinate-shifts shift::real)
+  (define-internal (coordinate-shifts shift::real)
     ::(Values real real)
     (values shift 0))
 
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref SplitBelow--definition :noweb no-export
-  (define-protected (tracked-coordinate x::real y::real)::real
+  (define-internal (tracked-coordinate x::real y::real)::real
     y)
 
-  (define-protected (coordinate-shifts shift::real)
+  (define-internal (coordinate-shifts shift::real)
     ::(Values real real)
     (values 0 shift))
 
@@ -13871,15 +13877,18 @@ We also need to define the ~Pane~'s ~receive!~ method:
   (define (receive! object::Object x::real y::real)::(maybe Object)
     (given* ((first-size bar-size last-size (part-sizes))
              (position (tracked-coordinate x y)))
-      (cond
-       ((is position < first-size)
-        (first:receive! object x y))
-       ((is position >= (+ first-size bar-size))
-        (given* ((dx dy (coordinate-shifts
-                         (+ first-size bar-size))))
-          (last:receive! object (- x dx) (- y dy))))
-       (else
-        #!null))))
+      (match object
+        <<Split--receive!-match-object>>
+        (_
+         (cond
+          ((is position < first-size)
+           (first:receive! object x y))
+          ((is position >= (+ first-size bar-size))
+           (given* ((dx dy (coordinate-shifts
+                            (+ first-size bar-size))))
+             (last:receive! object (- x dx) (- y dy))))
+          (else
+           #!null))))))
 
 #+END_SRC
 
@@ -13913,8 +13922,7 @@ is its ~clone~.
       (split::Split
        (split:split-with! SplitType))
       (target::Pane
-       (set-under-focus! (SplitType target (copy target)))
-       (set-area! left top width height))))
+       (set-under-focus! (SplitType target (copy target))))))
 
 #+END_SRC
 
@@ -13922,7 +13930,8 @@ When it comes to /unsplitting/, we need to check whether the
 ~Pane~ ~under-focus~ is also a ~Split~. If it is, then we
 need to check its ~Pane~ ~under-focus~, and if it's a
 regular ~Pane~, we set it as our ~Pane~ ~under-focus~, but
-it it is a ~Split~, we ~unsplit!~ it recursively.
+if it is a ~Split~, we ~unsplit!~ the ~Split~ ~under-focus~
+recursively.
 
 #+BEGIN_SRC scheme :noweb-ref unsplit!--method-definition :noweb no-export
   (define (unsplit!)::void
@@ -13939,17 +13948,25 @@ Both these methods lean on the presence of ~under-focus~
 and ~set-under-focus!~ that we can easily provide:
 
 #+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
-  (define (under-focus)::Pane
+  (define (at focus::SplitFocus)::Pane
     (match focus
       (,SplitFocus:First first)
       (,SplitFocus:Last last)))
 
-  (define (set-under-focus! pane::Pane)::void
+  (define (under-focus)::Pane
+    (at focus))
+
+  (define (replace! focus::SplitFocus pane::Pane)::boolean
     (match focus
       (,SplitFocus:First
        (set! first pane))
       (,SplitFocus:Last
-       (set! last pane))))
+       (set! last pane)))
+    (set-area! left top width height)
+    #true)
+
+  (define (set-under-focus! pane::Pane)::boolean
+    (replace! focus pane))
 
   <<split-with!--method-definition>>
   <<unsplit!--method-definition>>  
@@ -13965,8 +13982,10 @@ methods intact:
   (define (under-focus)::Pane
     content)
 
-  (define (set-under-focus! pane::Pane)::void
-    (set! content pane))
+  (define (set-under-focus! pane::Pane)::boolean
+    (set! content pane)
+    (pane:set-area! left top width height)
+    #true)
 
   <<split-with!--method-definition>>
   <<unsplit!--method-definition>>
@@ -14039,6 +14058,78 @@ translation is fairly straightforward:
 #+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export :noweb-override yes
   (Move target document (+ (the left) (- x x0)) (+ (the top) (- y y0)) undo)
 #+END_SRC
+
+***** Resizing splits with a pointing device
+
+At this moment each split occupies 50% of its parent's area,
+but this isn't always what we want. In particular, we'd like
+to be able to resize it with a pointing device.
+
+We will achieve that by defining the ~ResizeSplit~ ~Drag~
+object:
+
+#+BEGIN_SRC scheme :tangle input/splits.scm :noweb no-export
+  (define-object (ResizeSplit target::Split x0::real y0::real)::Drag
+
+    (define (move! x::real y::real dx::real dy::real)::void
+      (let* ((position ::real (- (target:tracked-coordinate x y)
+                                 (target:tracked-coordinate
+                                  target:left target:top)))
+             (total ::real (target:tracked-coordinate
+                            target:width target:height))
+             (proportion ::real (clamp 0.0 (/ position total) 1.0)))
+        (set! target:proportion proportion)
+        (target:set-area! target:left target:top
+                          target:width target:height)))
+
+    (define (drop! destination::Receptive
+                   x::real y::real
+                   vx::real vy::real)
+      ::void
+      (cond
+       ((is target:proportion <= 0)
+        (destination:receive! (ReplaceSplit target SplitFocus:Last)
+                              x y))
+       ((is target:proportion >= 1)
+        (destination:receive! (ReplaceSplit target SplitFocus:First)
+                              x y))))
+    )
+
+  (define-object (ReplaceSplit target::Split which::SplitFocus))
+#+END_SRC
+
+We also need to update ~GRASP~'s and ~Split~'s ~receive!~ methods
+to handle the ~ReplaceSplit~ object:
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--receive!-match-object :noweb no-export :noweb-override yes
+  (replacement::ReplaceSplit
+   (if (eq? replacement:target content)
+       (set-under-focus! (replacement:target:at replacement:which))
+       (content:receive! replacement x y)))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref Split--receive!-match-object :noweb no-export :noweb-override yes
+  (replacement::ReplaceSplit
+   (cond
+    ((eq? replacement:target first)
+     (replace! SplitFocus:First
+               (replacement:target:at
+                replacement:which)))
+    ((eq? replacement:target last)
+     (replace! SplitFocus:Last
+               (replacement:target:at
+                replacement:which)))
+    (else
+     (or (first:receive! replacement x y)
+         (given ((dx dy (coordinate-shifts (+ first-size bar-size))))
+           (last:receive! replacement (- x dx) (- y dy)))))))
+#+END_SRC
+
+
+#+BEGIN_SRC scheme :noweb-ref Split--bar-press! :noweb no-export :noweb-override yes
+  (ResizeSplit (this) (+ (the left) x) (+ (the top) y))
+#+END_SRC
+
 
 **** Scrolling (and zooming, and rotating)
 
