@@ -14040,6 +14040,13 @@ translation is fairly straightforward:
   (Move target document (+ (the left) (- x x0)) (+ (the top) (- y y0)) undo)
 #+END_SRC
 
+**** Scrolling (and zooming, and rotating)
+
+Now that we have our splits in place, we can take care of
+another crucial part of an editor, namely -- to scroll the
+document.
+
+
 
 #+BEGIN_COMMENT
 java -Dkawa.immediate.shared-loader=true -jar ../libs/kawa.jar test/foo.scm
