@@ -9014,8 +9014,10 @@ required by the current (fairly minimal) version of the
                       (nearby-int (* (the stretch-horizontal) left))))
           (y ::int (+ (the shift-top)
                       (nearby-int (* (the stretch-vertical) top)))))
-      (terminal:setCharacter x y (decorated-character
-                                  c fgcolor bgcolor style))))
+      (when (and (is x < (+ (the shift-left) (the clip-width)))
+                 (is (+ (the shift-top) (the clip-height)) > y))
+        (terminal:setCharacter x y (decorated-character
+                                    c fgcolor bgcolor style)))))
 
   (define (draw-text! text ::CharSequence font ::FontProxy)::real
     (let ((font ::TerminalFont (as TerminalFont font)))
