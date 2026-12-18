@@ -6286,7 +6286,7 @@ given nesting level in the document.
       <<Cursor-modified!>>
       (as int (indices:pop!)))
 
-    (delegate-internal (top)::int indices)
+    (delegate (top)::int indices)
 
     (define-internal (set-top! index::int)::void
       <<Cursor-modified!>>
@@ -9096,7 +9096,8 @@ of an ~Application~:
     (key-typed! key-code::KeyCode)::boolean)
 
   (define-interface Application (Interactive)
-    (render!)::void)
+    (render!)::void
+    (running?)::boolean)
 
 #+END_SRC
 
@@ -9108,6 +9109,8 @@ The ~render!~ method is going to render the ~document~:
   (define-object (CursorNavigationTest document::Document)::Application
     (define-private cursor ::Cursor (Cursor))
     (define-private path ::Cursor (Cursor))
+    (define-private terminating? ::boolean #false)
+    (define (running?)::boolean (not terminating?))
 
     (define (key-typed! key::KeyStroke)::boolean
       (parameterize ((current-document document)
@@ -9123,7 +9126,7 @@ The ~render!~ method is going to render the ~document~:
             (,KeyType:END
              (cursor:to-end!))
             (,KeyType:ESCAPE
-             (exit))
+             (set! terminating? #true))
             (_
              (values)
              #;(print "Unsupported key type: "type", key "key)))
@@ -9145,7 +9148,7 @@ simply going to pass the read key to the ~Application~'s
   (define (edit application ::Application
                 terminal ::LanternaScreen)
     ::void
-    (while #true
+    (while (application:running?)
       (safely
        (application:key-typed! (terminal:readInput)))
       (synchronized screen-up-to-date?
@@ -9162,7 +9165,7 @@ the ~Application~'s ~render!~ method):
 
   (define (render application ::Application
                   terminal ::LanternaScreen)::void
-    (let loop ()
+    (while (application:running?)
       (synchronized screen-up-to-date?
         (while (screen-up-to-date?)
           (invoke screen-up-to-date? 'wait))
@@ -9182,8 +9185,7 @@ the ~Application~'s ~render!~ method):
         (application:render!)
         (if resize
             (terminal:refresh LanternaScreen:RefreshType:COMPLETE)
-            (terminal:refresh LanternaScreen:RefreshType:DELTA))
-        (loop))))
+            (terminal:refresh LanternaScreen:RefreshType:DELTA)))))
 
 #+END_SRC
 
@@ -9834,7 +9836,7 @@ similar, but slightly more abstract way, to invoke the
 #+BEGIN_SRC scheme :noweb-ref terminal-input-processing :noweb no-export
   (define (edit application ::Application
                 terminal ::LanternaScreen)::void
-    (while #true
+    (while (application:running?)
       (safely
        (let ((key ::KeyStroke (terminal:readInput)))
          (parameterize ((unicode-input (input-character key)))
@@ -9855,7 +9857,7 @@ method (and do some bookkeeping around that):
   (define (render application ::Application
                   terminal ::LanternaScreen)
     ::void
-    (let loop ()
+    (while (application:running?)
       (synchronized screen-up-to-date?
         (while (screen-up-to-date?)
           (invoke screen-up-to-date? 'wait))
@@ -9879,8 +9881,7 @@ method (and do some bookkeeping around that):
            <<terminal-resized>>
            (terminal:refresh LanternaScreen:RefreshType:COMPLETE))
           (else
-           (terminal:refresh LanternaScreen:RefreshType:DELTA)))))
-      (loop)))
+           (terminal:refresh LanternaScreen:RefreshType:DELTA)))))))
 
 #+END_SRC
 
@@ -10057,6 +10058,9 @@ As to the main part of the stub, it is defined as follows:
   (define-object (DocumentEditor)::Application
     (define document ::Document (Document))
 
+    (define-private terminating? ::boolean #false)
+    (define (running?)::boolean (not terminating?))
+
     (define cursor ::Cursor (Cursor))
 
     <<DocumentEditor--keyboard-editing>>
@@ -10069,6 +10073,10 @@ As to the main part of the stub, it is defined as follows:
 
     (define-private (normalize-spaces s::string)::string
       (regex-replace* "\\s+" (regex-replace* "\n" s "") " "))
+
+    (define-private (initialize-key-bindings!)::void
+      <<exit-key-bindings>>
+      <<DocumentEditor--initial-key-bindings>>)
 
     (define (render!)::void
       (parameterize ((current-cursor (the cursor))
@@ -10092,6 +10100,7 @@ As to the main part of the stub, it is defined as follows:
             (lambda ()
               (document:render! (Cursor)))))))
     (Object)
+    (initialize-key-bindings!)
     <<DocumentEditor--initialization>>)
 
   <<terminal-input-processing>>
@@ -10136,17 +10145,11 @@ the \texttt{escape} button:
 #+BEGIN_SRC scheme :noweb-ref exit-key-bindings :noweb no-export
   (set-key! 'escape
             (lambda (code::KeyCode)
-              (exit)))
+              (set! terminating? #true)))
 
   (set-key! 'f10
             (lambda (code::KeyCode)
-              (exit)))
-#+END_SRC
-
-
-#+BEGIN_SRC scheme :noweb-ref DocumentEditor--initialization :noweb no-export
-  <<exit-key-bindings>>
-  <<DocumentEditor--initial-key-bindings>>
+              (set! terminating? #true)))
 #+END_SRC
 
 We also invoke the keyboard navigation capabilities from
@@ -11356,7 +11359,8 @@ one example of this, but we will see some others soon.
 
   (define-interface Application
     (Pane
-     <<application-capabilities>>))
+     <<application-capabilities>>)
+    (running?)::boolean)
 
 #+END_SRC
 
@@ -11471,6 +11475,10 @@ to hold a reference to ~DocumentEditor~ (or some other
         ::(maybe (maps (KeyCode) to: boolean))
         #!null))
 
+    (define-private terminating? ::boolean #false)
+
+    (define (running?)::boolean (not terminating?))
+
     (define (set-key! key-name::KeyName handler::(maps (KeyCode)
                                                        to: boolean))
       ::void
@@ -11551,18 +11559,21 @@ in the terminal:
   <<terminal-runner>>
 #+END_SRC
 
-This allows us to rephrase the test:
+This allows us to rephrase the test. This is a module that
+is going to grow into the terminal version of the editor, so
+it's going to be called ~grasp-terminal.scm~:
 
 #+HEADER: :shebang "#!/bin/sh" :mkdirp yes :noweb no-export
-#+BEGIN_SRC scheme :tangle test/interactive/modular-editing.scm
+#+BEGIN_SRC scheme :tangle grasp-terminal.scm
   #| -*- scheme -*-
   exec java -Dkawa.immediate.shared-loader=true \
-  -cp "$(dirname "$0")/../../../libs/kawa.jar"\
-  :"$(dirname "$0")/../../../libs/lanterna-3.2.0-SNAPSHOT.jar"\
+  -cp "$(dirname "$0")/../libs/kawa.jar"\
+  :"$(dirname "$0")/../libs/lanterna-3.2.0-SNAPSHOT.jar"\
   :. kawa.repl "$0" "$@"
   |#
   <<header>>
-  (module-name (test interactive modular-editing))
+  (module-name (grasp-terminal))
+  (module-compile-options main: #true)
   (import (language-extensions))
   (import (terminal definitions))
   (import (painter interface))
@@ -12329,7 +12340,7 @@ of the ~Postponed~ interface, is going to add its events.
                     (TouchEventProcessor
                      0 application
                      postpone vicinity: 1)))
-      (while #t
+      (while (application:running?)
         (safely
          (let loop ()
            (let ((input (queue:take)))
@@ -12417,7 +12428,9 @@ also need to update the ~<<terminal-runner>>~:
   (define* (run application ::Application
                 terminal ::LanternaScreen
                 := (make-terminal-screen))
-    (with ((painter (TerminalPainter terminal)))
+    (with-painter
+     (TerminalPainter terminal)
+     (lambda ()
       (with-terminal-screen terminal
         (terminal:clear)
         (terminal:refresh)
@@ -12431,7 +12444,7 @@ also need to update the ~<<terminal-runner>>~:
                (rendering (future (render application
                                           terminal))))
           (rendering:setPriority Thread:MIN_PRIORITY)
-          (force editing)))))
+          (force editing))))))
 
 #+END_SRC
 
