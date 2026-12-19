@@ -11447,9 +11447,13 @@ where ~DocumentEditor~ implements at least ~key-typed!~ and
        #true)))
 
   (define (render!)::void
-    (with-editor-context
-     (document:render! (Cursor))))
+    <<DocumentEditor:render!--body>>)
 
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor:render!--body :noweb no-export
+  (with-editor-context
+   (document:render! (Cursor)))
 #+END_SRC
 
 We also need to be able to actually run the
@@ -12070,6 +12074,10 @@ expected to set the current ~cursor~ as the ~cursor-under*~
 the given pointer coordinate:
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
+  <<DocumentEditor--tap!>>
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--tap! :noweb no-export
   (define (tap! finger::byte #;at x::real y::real)::boolean
     (with-editor-context
      (given ((new-cursor ::Cursor x* ::real y* ::real
@@ -12078,8 +12086,6 @@ the given pointer coordinate:
        #true)))
 
 #+END_SRC
-
-
 
 We also need it to be invoked by the ~GRASP~ ~Application~:
 
@@ -12526,7 +12532,8 @@ movement, and terminating it on pointer release:
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
 
-  <<DocumentEditor--press!>>
+  (define (press! finger::byte x::real y::real)::(maybe Drag)
+    <<DocumentEditor:press!--body>>)
 
   <<DocumentEditor--drag-from-definition>>
 
@@ -12576,9 +12583,8 @@ context of ~if~'s test)
 
 #+END_SRC
 
-#+BEGIN_SRC scheme :noweb-ref DocumentEditor--press! :noweb no-export
-  (define (press! finger::byte x::real y::real)::(maybe Drag)
-    (with-editor-context (drag-from x y)))
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor:press!--body :noweb no-export
+  (with-editor-context (drag-from x y))
 
 #+END_SRC
 
@@ -13219,6 +13225,7 @@ whatever it did, and the ~document~ that was edited:
   (define (receive! object::Object x::real y::real)
     ::(maybe (Values Edit Document))
     (given* ((target ::Tile object)
+             <<DocumentEditor:receive!--bindings>>
              (cursor ::Cursor _ _ (document:cursor-under*
                                    x y (Cursor)))
              (tip ::int (cursor:top))
@@ -14162,7 +14169,7 @@ that are zoomed in or out and/or rotated.
 In other words, we want to be able to apply a ~Transform~
 before rendering and input processing:
 
-#+BEGIN_SRC scheme :noweb-ref painter/transforms.scm :mkdirp yes :noweb no-export
+#+BEGIN_SRC scheme :tangle painter/transforms.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (painter transforms))
   (import (language-extensions))
@@ -14172,6 +14179,7 @@ before rendering and input processing:
     (outside-in x::real y::real)::(Values real real)
     (inside-out x::real y::real)::(Values real real)
     (within action::(maps () to: ,A))::,A
+    (translate-by! x::real y::real width::real height::real)::void
     <<Transform--interface-definition>>
     )
 
@@ -14179,22 +14187,28 @@ before rendering and input processing:
 
 The simplest implementation of ~Transform~ is ~Translation~:
 
-#+BEGIN_SRC scheme :noweb-ref painter/transforms.scm :noweb no-export
-   (define-object (Translation)::Transform
-     (define left ::real 0.0)
-     (define top ::real 0.0)
+#+BEGIN_SRC scheme :tangle painter/transforms.scm :noweb no-export
+  (define-object (Translation)::Transform
+    (define left ::real 0.0)
+    (define top ::real 0.0)
 
-     (define (outside-in x::real y::real)::(Values real real)
-       (values (- x left) (- y top)))
+    (define (outside-in x::real y::real)::(Values real real)
+      (values (- x left) (- y top)))
 
-     (define (inside-out x::real y::real)::(Values real real)
-       (values (+ x left) (+ y top)))
+    (define (inside-out x::real y::real)::(Values real real)
+      (values (+ x left) (+ y top)))
 
-     (define (within action::(maps () to: ,A))::,A
-       (painter:with-translation left top action))
+    (define (within action::(maps () to: ,A))::,A
+      (painter:with-translation left top action))
 
-     <<Transform--interface-definition>>
-     )
+    (define (translate-by! dx::real dy::real
+                           width::real height::real)
+      ::void
+      (set! left (clamp (- width) (+ left dx) 0))
+      (set! top (clamp (- height) (+ top dy) 0)))
+
+    <<Translation-definition>>
+    )
 
 #+END_SRC
 
@@ -14203,9 +14217,9 @@ We're also going to provide a parameter called
 ~Transform~ (and the key motivation for this is that we want
 the graphical clients to be able to override it):
 
-#+BEGIN_SRC scheme :noweb-ref painter/transforms.scm :noweb no-export
-  (define-parameter (default-transform)::Transform
-    (Translation))
+#+BEGIN_SRC scheme :tangle painter/transforms.scm :noweb no-export
+  (define-parameter (default-transform)::(maps () to: Transform)
+    (lambda () (Translation)))
 
 #+END_SRC
 
@@ -14219,12 +14233,60 @@ and each instance of ~DocumentEditor~ must have its
 ~transform~:
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
-  (define transform ::Transform (default-transform))
+  (define transform ::Transform ((default-transform)))
 
 #+END_SRC
 
+We also must take that ~transform~ into account in some
+previously defined functions, such as ~render!~, ~tap!~,
+~press!~ and ~receive!~:
 
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor:render!--body :noweb no-export :noweb-override yes
+  (with-editor-context
+   (transform:within
+    (lambda () (document:render! (Cursor)))))
+#+END_SRC
 
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--tap! :noweb no-export
+  (define (tap! finger::byte #;at x::real y::real)::boolean
+    (with-editor-context
+     (given ((x y (transform:outside-in x y))
+             (new-cursor ::Cursor x* ::real y* ::real
+                         (document:cursor-under* x y)))
+       (cursor:assign! new-cursor)
+       #true)))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor:press!--body :noweb no-export :noweb-override yes
+  (given ((x y (transform:outside-in x y)))
+    <<DocumentEditor:press!--body>>)
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor:receive!--bindings :noweb no-export :noweb-override yes
+  (x y (transform:outside-in x y))
+#+END_SRC
+
+We also need to somehow enable the user to perform the
+scrolling:
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
+  (set-key! 'page-up
+    (lambda (code::KeyCode)
+      (given ((editor ::DocumentEditor (current-editor)))
+        (editor:transform:translate-by!
+         0 (painter:min-line-height)
+         editor:width editor:height))))
+
+  (set-key! 'page-down
+    (lambda (code::KeyCode)
+      (given ((editor ::DocumentEditor (current-editor)))
+        (editor:transform:translate-by!
+         0 (- (painter:min-line-height))
+         editor:width editor:height))))
+
+#+END_SRC
 
 
 
