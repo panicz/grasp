@@ -5340,16 +5340,16 @@ by its descendant classes.
   (define-protected shift-left ::int 0)
   (define-protected shift-top ::int 0)
 
-  (define-protected clip-width ::int Integer:MAX_VALUE)
-  (define-protected clip-height ::int Integer:MAX_VALUE)
+  (define-protected clip-left ::int 0)
+  (define-protected clip-top ::int 0)
+  (define-protected clip-right ::int Integer:MAX_VALUE)
+  (define-protected clip-bottom ::int Integer:MAX_VALUE)
 
   (define (with-translation x::real y::real
             action::(maps () to: ,A))
     ::,A
     (with ((shift-left (as int (+ shift-left x)))
-           (shift-top (as int (+ shift-top y)))
-           (clip-width (- clip-width x))
-           (clip-height (- clip-height y)))
+           (shift-top (as int (+ shift-top y))))
           (action)))
 
   (define (with-rotation angle::real
@@ -5373,12 +5373,16 @@ by its descendant classes.
                      action::(maps () to: ,A))
     ::,A
     (assert (and (is 0 <= width) (is height >= 0)))
-    (with ((clip-width (min clip-width
-                            (nearby-int
-                             (* width stretch-horizontal))))
-           (clip-height (min clip-height
-                             (nearby-int
-                              (* height stretch-vertical)))))
+    (with ((clip-left (max clip-left shift-left))
+           (clip-top (max clip-top shift-top))
+           (clip-right (min clip-right
+                            (+ shift-left
+                               (nearby-int
+                                (* width stretch-horizontal)))))
+           (clip-bottom (min clip-bottom
+                             (+ shift-top
+                                (nearby-int
+                                 (* height stretch-vertical))))))
           (action)))
 
   (define (with-scale scale::real
@@ -5612,8 +5616,8 @@ buffer to a string.
                       (nearby-int (* (the stretch-horizontal) left))))
           (y ::int (+ (the shift-top)
                       (nearby-int (* (the stretch-vertical) top)))))
-      (when (and (is x < (+ (the shift-left) (the clip-width)))
-                 (is (+ (the shift-top) (the clip-height)) > y))
+      (when (and (is (the clip-left) <= x < (the clip-right))
+                 (is (the clip-top) <= y < (the clip-bottom)))
         (when (or (is width <= x)
                   (is y >= height))
           (let ((new-width (if (is width <= x)
@@ -9014,8 +9018,8 @@ required by the current (fairly minimal) version of the
                       (nearby-int (* (the stretch-horizontal) left))))
           (y ::int (+ (the shift-top)
                       (nearby-int (* (the stretch-vertical) top)))))
-      (when (and (is x < (+ (the shift-left) (the clip-width)))
-                 (is (+ (the shift-top) (the clip-height)) > y))
+      (when (and (is (the clip-left) <= x < (the clip-right))
+                 (is (the clip-top) <= y < (the clip-bottom)))
         (terminal:setCharacter x y (decorated-character
                                     c fgcolor bgcolor style)))))
 
@@ -9096,7 +9100,7 @@ of an ~Application~:
     (key-typed! key-code::KeyCode)::boolean)
 
   (define-interface Application (Interactive)
-    (render!)::void
+    (render! active?::boolean)::void
     (running?)::boolean)
 
 #+END_SRC
@@ -9132,7 +9136,7 @@ The ~render!~ method is going to render the ~document~:
              #;(print "Unsupported key type: "type", key "key)))
           )))
 
-    (define (render!)::void
+    (define (render! active?::boolean)::void
       (parameterize ((current-document document)
                      (current-cursor cursor))
         (document:render! path)
@@ -9182,7 +9186,7 @@ the ~Application~'s ~render!~ method):
       (let ((resize ::TerminalSize
                     (terminal:doResizeIfNecessary)))
         (painter:clear!)
-        (application:render!)
+        (application:render! #true)
         (if resize
             (terminal:refresh LanternaScreen:RefreshType:COMPLETE)
             (terminal:refresh LanternaScreen:RefreshType:DELTA)))))
@@ -9875,7 +9879,7 @@ method (and do some bookkeeping around that):
        (let ((resize ::TerminalSize (terminal:doResizeIfNecessary)))
          (painter:clear!)
          (synchronized application
-           (application:render!))
+           (application:render! #true))
          (cond
           (resize
            <<terminal-resized>>
@@ -10078,7 +10082,7 @@ As to the main part of the stub, it is defined as follows:
       <<exit-key-bindings>>
       <<DocumentEditor--initial-key-bindings>>)
 
-    (define (render!)::void
+    (define (render! active?::boolean)::void
       (parameterize ((current-cursor (the cursor))
                      (current-document (the document)))
         (let* ((f ::FontProxy (painter:text-font))
@@ -11354,7 +11358,7 @@ one example of this, but we will see some others soon.
   (define-interface Pane (Interactive
                           <<Pane--capabilities>>
                           )
-    (render!)::void
+    (render! active?::boolean)::void
     <<Pane--interface-methods>>)
 
   (define-interface Application
@@ -11446,7 +11450,7 @@ where ~DocumentEditor~ implements at least ~key-typed!~ and
        <<DocumentEditor-key-typed-body>>
        #true)))
 
-  (define (render!)::void
+  (define (render! active?::boolean)::void
     <<DocumentEditor:render!--body>>)
 
 #+END_SRC
@@ -11508,8 +11512,8 @@ where rendering and key handling is as simple as delegating
 it to the ~content~ (at least for now):
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--render! :noweb no-export
-  (define (render!)::void
-    (content:render!))
+  (define (render! active?::boolean)::void
+    (content:render! active?))
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--key-typed! :noweb no-export
@@ -13013,10 +13017,10 @@ and event handling -- in the descending index order.
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--render! :noweb-override yes :noweb no-export
-  (define (render!)::void
-    (content:render!)
+  (define (render! active?::boolean)::void
+    (content:render! active?)
     (for layer::Pane in: overlays
-      (layer:render!)))
+      (layer:render! active?)))
 
 #+END_SRC
 
@@ -13185,7 +13189,7 @@ whatever it did, and the ~document~ that was edited:
                        x0 ::real y0 ::real
                        unextract ::Edit)
     ::Drag::Pane
-    (define (render!)::void
+    (define (render! active?::boolean)::void
       (painter:with-translation x0 y0
         (lambda ()
           (target:render! (Cursor)))))
@@ -13447,11 +13451,14 @@ which means that it needs to render its both panes separated
 by a bar:
 
 #+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
-  (define (render!)::void
+  (define (render! active?::boolean)::void
     (given ((first-size bar-size last-size (part-sizes)))
       (with-clip first-size
         (lambda ()
-          (first:render!)))
+          (first:render!
+           (and active?
+                (eq? focus
+                     SplitFocus:First)))))
       (with-translation first-size
         (lambda ()
           (draw-bar!)))
@@ -13459,7 +13466,10 @@ by a bar:
         (lambda ()
           (with-clip last-size
             (lambda ()
-              (last:render!)))))))
+              (last:render!
+               (and active?
+                    (eq? focus
+                         SplitFocus:Last)))))))))
 
 #+END_SRC
 
@@ -14242,12 +14252,18 @@ previously defined functions, such as ~render!~, ~tap!~,
 ~press!~ and ~receive!~:
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor:render!--body :noweb no-export :noweb-override yes
-  (with-editor-context
-   (transform:within
-    (lambda () (document:render! (Cursor)))))
+  (parameterize ((current-cursor (if active? (the cursor) (Cursor)))
+                 (current-document (the document))
+                 (current-editor (this)))
+    (painter:with-clip
+     width height
+     (lambda ()
+       (transform:within
+        (lambda ()
+          (document:render! (Cursor)))))))
 #+END_SRC
 
-#+BEGIN_SRC scheme :noweb-ref DocumentEditor--tap! :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--tap! :noweb no-export :noweb-override yes
   (define (tap! finger::byte #;at x::real y::real)::boolean
     (with-editor-context
      (given ((x y (transform:outside-in x y))
