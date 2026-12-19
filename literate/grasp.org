@@ -11584,7 +11584,7 @@ it's going to be called ~grasp-terminal.scm~:
   (import (document parsing))
   (import (utils tcp-output-server))
   (import (input application))
-  <<test/interactive/modular-editing:dependencies>>
+  <<grasp-terminal:dependencies>>
 
   (given ((`(,program "-p" ,port) (command-line))
           ((every char-digit? port)))
@@ -12078,6 +12078,8 @@ the given pointer coordinate:
        #true)))
 
 #+END_SRC
+
+
 
 We also need it to be invoked by the ~GRASP~ ~Application~:
 
@@ -14149,8 +14151,82 @@ to handle the ~ReplaceSplit~ object:
 **** Scrolling (and zooming, and rotating)
 
 Now that we have our splits in place, we can take care of
-another crucial part of an editor, namely -- to scroll the
+another crucial part of an editor, namely -- scrolling the
 document.
+
+I write about scrolling here -- and this is indeed what the
+terminal client will be capable of -- but the clients that
+support graphics should also be able to display documents
+that are zoomed in or out and/or rotated.
+
+In other words, we want to be able to apply a ~Transform~
+before rendering and input processing:
+
+#+BEGIN_SRC scheme :noweb-ref painter/transforms.scm :mkdirp yes :noweb no-export
+  <<header>>
+  (module-name (painter transforms))
+  (import (language-extensions))
+  (import (painter interface))
+
+  (define-interface Transform ()
+    (outside-in x::real y::real)::(Values real real)
+    (inside-out x::real y::real)::(Values real real)
+    (within action::(maps () to: ,A))::,A
+    <<Transform--interface-definition>>
+    )
+
+#+END_SRC
+
+The simplest implementation of ~Transform~ is ~Translation~:
+
+#+BEGIN_SRC scheme :noweb-ref painter/transforms.scm :noweb no-export
+   (define-object (Translation)::Transform
+     (define left ::real 0.0)
+     (define top ::real 0.0)
+
+     (define (outside-in x::real y::real)::(Values real real)
+       (values (- x left) (- y top)))
+
+     (define (inside-out x::real y::real)::(Values real real)
+       (values (+ x left) (+ y top)))
+
+     (define (within action::(maps () to: ,A))::,A
+       (painter:with-translation left top action))
+
+     <<Transform--interface-definition>>
+     )
+
+#+END_SRC
+
+We're also going to provide a parameter called
+~default-transform~ that will generate an initial
+~Transform~ (and the key motivation for this is that we want
+the graphical clients to be able to override it):
+
+#+BEGIN_SRC scheme :noweb-ref painter/transforms.scm :noweb no-export
+  (define-parameter (default-transform)::Transform
+    (Translation))
+
+#+END_SRC
+
+The module must be included by ~(document editor)~
+
+#+BEGIN_SRC scheme :noweb-ref document/editor:dependencies :noweb no-export
+  (import (painter transforms))
+#+END_SRC
+
+and each instance of ~DocumentEditor~ must have its
+~transform~:
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
+  (define transform ::Transform (default-transform))
+
+#+END_SRC
+
+
+
+
+
 
 
 
@@ -15488,6 +15564,36 @@ still wants the finished program says ~:noweb-scope buffer~.
         (and (or scope (ob-noweb-scope--overrides-p))
              (cons beg end)))))
 
+  (defun ob-noweb-scope--rebind (info ref pos table)
+    "A copy of INFO in which a reference to REF means REF's earlier definition.
+
+  An override replaces its own :noweb-ref, so a <<REF>> written inside it would
+  otherwise resolve to the override itself and expand forever.  The blocks that
+  REF stood for so far are therefore filed in TABLE under a private key, and the
+  copy's body is rewritten to name that key instead.  Overrides chain like
+  advice: each one is rewritten against the state immediately before it, so the
+  key filed by a later override holds the already-rewritten copy left by an
+  earlier one.  INFO itself is returned unchanged when its body does not refer
+  to REF, or when REF has no earlier definition to refer to."
+    (let ((reference (concat org-babel-noweb-wrap-start
+                             (regexp-quote ref)
+                             org-babel-noweb-wrap-end))
+          (previous (gethash ref table)))
+      (if (not (and previous
+                    (stringp (nth 1 info))
+                    (string-match-p reference (nth 1 info))))
+          info
+        ;; The space keeps the key from being a reference anyone could write.
+        (let ((key (format "%s @%d" ref pos))
+              (copy (copy-sequence info)))
+          (puthash key previous table)
+          (setf (nth 1 copy)
+                (replace-regexp-in-string
+                 reference
+                 (concat org-babel-noweb-wrap-start key org-babel-noweb-wrap-end)
+                 (nth 1 info) t t))
+          copy))))
+
   (defun ob-noweb-scope--table (bounds &optional overrides-from)
     "Map every :noweb-ref of the current buffer to the blocks that define it,
     ignoring the blocks that start outside BOUNDS.  A block with :noweb-override
@@ -15503,7 +15609,9 @@ still wants the finished program says ~:noweb-scope buffer~.
                 ((and overrides-from (>= pos overrides-from))
                  nil)            ; an override that the consumer predates
                 (t
-                 (puthash ref (list info) table)))))
+                 (puthash ref
+                          (list (ob-noweb-scope--rebind info ref pos table))
+                          table)))))
       (puthash 'buffer-processed t table)   ; tell Org the scan is done
       (puthash 'noweb-scope bounds table)   ; ...and that we are the ones who did it
       table))
