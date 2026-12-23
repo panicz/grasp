@@ -186,11 +186,11 @@ the ~lambda~ and ~let~ forms, i.e. function parameters
 and local variables.)
 
 The code snippets from this chapter will be placed in the
-~language-extensions.scm~ file.
+~language/extensions.scm~ file.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm :mkdirp yes :noweb no-export
+#+BEGIN_SRC scheme :tangle language/extensions.scm :mkdirp yes :noweb no-export
 <<header>>
-(module-name (language-extensions))
+(module-name (language extensions))
 ;; mind that, for some reason, importing ANY module from this
 ;; one causes the compiler to break, probably because of the
 ;; way macroexpander is implemented in Kawa. This could likely
@@ -231,7 +231,7 @@ We are going to start by defining a simplified version of
 itself that is only going to be used when we have a simple
 transform consisting of a single rewrite rule:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm :comment link
+#+BEGIN_SRC scheme :tangle language/extensions.scm :comment link
 (define-syntax define-syntax-rule
   (syntax-rules ()
     ((define-syntax-rule (<keyword> . <arguments>)
@@ -267,7 +267,7 @@ parameter objects]], so that the user would be able to tweak
 their behavior (for example, to count the number of evaluated
 examples)
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define invalid-example
     (make-parameter
       (lambda (expression result . expectation)
@@ -290,7 +290,7 @@ examples)
 This time, we're actually going to be using multiple clauses,
 so we'll use ~syntax-rules~ instead of ~define-syntax-rules~?
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax e.g.
   (syntax-rules (===>)
     
@@ -324,7 +324,7 @@ so we'll use ~syntax-rules~ instead of ~define-syntax-rules~?
 As you can see, there are three rules in our ~e.g.~ macro.
 The first one corresponds to the usages such as
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (e.g. (+ 2 2) ===> 4)
 
 (e.g. (append '(a b c) '(d e)) ===> (a b c d e))
@@ -336,7 +336,7 @@ where some expected output is provided for some given input.
 The second rule corresponds to the usages of /predicates/, i.e.
 functions whose value is (typically) either true or false, as in
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (e.g. (even? 4))
 
 (e.g. (pair? (cons 1 2)))
@@ -354,7 +354,7 @@ JVM's concept of ~null~).
 The last rule allows to express examples involving functions
 that are capable of returning multiple values:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (e.g. (values 1 2 3) ===> 1 2 3)
 
 (e.g. (values) ===>)
@@ -375,7 +375,7 @@ But as we want this behavior to be configurable, we're also
 going to wrap it in a parameter that can be adjusted by the
 caller:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define failed-assertion
     (make-parameter
      (lambda (proposition)
@@ -403,7 +403,7 @@ It differs from ~assert~ in those two respects:
   of the entire expression
 - the false/null value will always raise an error
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax-rule (surely proposition)
     (or proposition
         (error "Assertion failed: "'proposition)))
@@ -481,7 +481,7 @@ For this reason - if you're not familiar with advanced macro
 programming in Scheme - it's OK to skip the analysis of the
 ~extract-_~ helper macro. Othewise enjoy.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax infix/postfix
   (syntax-rules ()
     
@@ -656,7 +656,7 @@ consider it to be evil and horrible, and that if you ever
 submit a pull-request containing a use of ~do~, I will most
 certainly reject it).
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax-rule (while condition actions ...)
   (let ()
     (define (loop)
@@ -692,7 +692,7 @@ arguably makes the intent slightly clearer (and it doesn't
 use the bad word /continuation/ which means nothing to
 anyone except a bunch of nerds):
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax-rule (escape-with label . commands)
   (call/cc (lambda (label) . commands)))
 
@@ -701,7 +701,7 @@ anyone except a bunch of nerds):
 With that macro, we can introduce our own ~break~ statement
 (and name it however we like) and use it like this:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (e.g.
   (let ((x 0))
     (escape-with break
@@ -731,7 +731,7 @@ parallel, we could define the following helper macro that
 blocks the current thread until all the sub-programs
 terminate:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax concurrently
   (lambda (stx)
     (syntax-case stx ()
@@ -765,7 +765,7 @@ In this section, we are going to provide aliases for other
 classes and interfaces from the Java world that are used in
 our code:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-alias Collection java.util.Collection)
   (define-alias List java.util.List)
   (define-alias ArrayList java.util.ArrayList)
@@ -811,7 +811,7 @@ Moreover, Java provides the interface ~java.lang.Comparable~,
 whereas Scheme only provides numeric comparison. It is easy to
 define generalized comparison operators:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define (preceding? a ::Comparable b ::Comparable)::boolean
     (is (a:compareTo b) < 0))
 
@@ -847,7 +847,7 @@ in parallel, or iterating over a collection in reverse, or
 iterating over a range of numbers (without allocating array
 of numbers or creating coroutines):
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define (par-for-each function collection)
     (let ((futures ::List (ArrayList)))
       (for-each (lambda (x)
@@ -934,7 +934,7 @@ It is used in Kawa for specifying types of variables. Kawa's
 reader treats the sequence of two consecutive colons as a
 separate token:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (e.g.
   (call-with-input-string "(a::b::c)" read)
   ===> (a :: b :: c))
@@ -951,7 +951,7 @@ Kawa Scheme lacks certain port operations that are present
 in other Scheme implementations, so we make up for this
 shoritcoming.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-alias InputPort gnu.kawa.io.InPort)
 
   (define-alias OutputPort gnu.kawa.io.OutPort)
@@ -1038,7 +1038,7 @@ the triples ~prototype :: return-type~ in an additional pair
 of parentheses, as required by the ~define-simple-class~
 form.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax define-interface
   (syntax-rules ()
     ((define-interface (name type-args ...) (supers ...) prototypes ...)
@@ -1070,7 +1070,7 @@ going to be an /abstract class/ whose all methods are
 package-private and abstract (so it is not an interface in
 Java's sense).
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax define-internal-interface
     (syntax-rules ()
       ((define-internal-interface (name type-args ...) (supers ...) prototypes ...)
@@ -1165,7 +1165,7 @@ itself looks for, and because an object that inherits its
 ~add~ from a parent is still constructed Kawa's way -- a
 macro cannot see the methods of a parent class.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax delegate
     (syntax-rules (::)
       ((delegate (method . params) :: type object)
@@ -1948,7 +1948,7 @@ requires slots to be named using symbols. Therefore we need
 a way to convert between symbols and keywords:
 
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define (keyword->symbol kw)
   (string->symbol (keyword->string kw)))
 
@@ -1961,7 +1961,7 @@ Of course, in order to be able to call arbitrary Scheme
 functions during macro expansion, we need to resort to the
 ~syntax-case~ macro system.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax define-type
     (syntax-rules ()
       ((define-type (type-name . fields) . body)
@@ -2102,7 +2102,7 @@ hasn't yet been defined. For certain reasons (that will
 hopefully become clearer later), the ~copy~ procedure is
 defined in the following way:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define (clonable? object)::boolean
     (or (instance? object Cloneable)
         (and (procedure? object)
@@ -2191,7 +2191,7 @@ the ~e.g.~ macro). But we will go with another one, namely:
 we'll introduce an interface called ~Matchable~ and a new
 predicate called ~match/equal?~:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-interface Matchable ()
   (matches? x)::boolean)
 
@@ -2210,7 +2210,7 @@ which is going to invoke a helper form, called
 ~match/evaluated~, which in turn calls the ~match-clause~
 (which is the heart of our matcher). 
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax-rule (match expression (pattern actions* ... value) ...)
     (let ((evaluated expression))
       (match/evaluated evaluated (pattern actions* ... value) ...)))
@@ -2488,7 +2488,7 @@ pattern are ~match/equal?~ (the complexity of the test is
 quadratic, but since human-readable patterns are usually
 very small, this isn't a problem in practice):
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax check/unique
   (lambda (stx)
     "add equality checks for repeated identifiers \
@@ -2576,7 +2576,7 @@ our own implementation of that macro, which provides exactly
 those features (and also supports multiple values). We also
 give it a better name: we call it ~given~.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax-rule (first-of-values expression)
     (let ((result expression))
       (if (is result instance? gnu.mapping.Values)
@@ -2683,7 +2683,7 @@ and the way it has been described in [[https://srfi.schemers.org/srfi-201/srfi-2
 Unfortunately, this seems impossible without patching Kawa.
 So instead we are just going to provide the ~match-let*~ syntax.
 
-#+BEGIN_SRC  scheme :tangle language-extensions.scm
+#+BEGIN_SRC  scheme :tangle language/extensions.scm
 (define-syntax match-let*
   (lambda (stx)
     (syntax-case stx ()
@@ -2764,7 +2764,7 @@ forms, namely ~lambda*~ and ~define*~, that will enable the
 improved syntax. They will also allow to perform
 destructuring of the arguments of the defined functions.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax lambda*
   (lambda (stx)
     (syntax-case stx ()
@@ -2978,7 +2978,7 @@ Since this interface is somewhat clumsy, it is convenient
 to define the following macro for augmenting a procedure
 with properties:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 
 (define-syntax-rule (with-procedure-properties ((name value) ...)
                        procedure)
@@ -2998,7 +2998,7 @@ Kawa is ~Map[KeyType ValueType]~, which Kawa's
 reader reads as ~($bracket-apply$ Map KeyType
 ValueType)~:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (e.g.
     (call-with-input-string "Map[KeyType ValueType]" read)
   ===> ($bracket-apply$ Map KeyType ValueType))
@@ -3009,7 +3009,7 @@ Since GRASP does not support some of Kawa's reader
 extensions, including the one above, we are not using it in
 GRASP's source code in order to make it editable in GRASP.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax-rule (specialize generic-type concrete-types ...)
     ($bracket-apply$ generic-type concrete-types ...))
 
@@ -3017,7 +3017,7 @@ GRASP's source code in order to make it editable in GRASP.
 
 Here are the definitions of the ~mapping~ and ~define-mapping~ macros:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax mapping
     (syntax-rules (::)
       ((mapping (object::key-type)::value-type . default)
@@ -3050,7 +3050,7 @@ Once ~mapping~ is defined, defining ~define-mapping~ is
 fairly straightforward. The main difficulty is that we need
 to account for users omitting key and value type specifier:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax define-mapping
     (syntax-rules (::)
       ((define-mapping (mapping-name object ::key-type)::value-type
@@ -3080,7 +3080,7 @@ means that we iterate over its elements. In our case, we can
 obtain an iterable set of (assigned) keys of mapping by using
 the ~keys~ function:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define (keys dict)
   (let ((table ::Map (procedure-property dict 'table)))
     (table:keySet)))
@@ -3103,7 +3103,7 @@ problem.
 What seems to be a much simpler solution is to push the
 burden onto the user:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 
 (define (inverse function)
   (procedure-property function 'inverse))
@@ -3128,7 +3128,7 @@ which can be a bit confusing).
 
 This interface might change in the future.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax bimapping
     (syntax-rules (::)
       ((bimapping (object::key-type default-inverse)::value-type
@@ -3237,7 +3237,7 @@ Technically, we are going to represent attributes using
 the same interface (and a very similar implementation) as we
 did in case of ~mapping~.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax attribute
     (syntax-rules (::)
       ((attribute (object::key-type)::value-type default)
@@ -3377,7 +3377,7 @@ will store the resut of evaluating the ~default~ form.
 Here we provide a bunch of functions and macros for
 removing all or some elements of a mapping:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax-rule (unset! (mapping object))
   (let ((table ::Map (procedure-property mapping 'table)))
     (table:remove object)))
@@ -3397,7 +3397,7 @@ pair to a mapping only when it is different from the current
 value. This allows to save space in case someone tries to
 add a default value to the mapping.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax-rule (update! (mapping object) expression)
   (let ((value expression))
     (unless (equal? (mapping object) value)
@@ -3419,7 +3419,7 @@ In case of caching, this means that we need to create
 multi-level hash tables. This can be achieved by means
 of syntactic currying:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 
 (define-syntax curried
   (lambda (stx)
@@ -3496,7 +3496,7 @@ of syntactic currying:
 
 Having currying in place, we can use it for defining cache:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax cache
     (syntax-rules (::)
       ((cache args::type body)
@@ -3539,7 +3539,7 @@ Having currying in place, we can use it for defining cache:
 We can use the cache defined that way to implement /hash
 consing/:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-object (immutable-pair car cdr)
 
   (define (setCar value)
@@ -3572,7 +3572,7 @@ that we define.
 For example, we can define the following macro to
 express a type signature of a procedure:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax maps
   (syntax-rules (to:)
     ((_ input-types to: output-type + ...)
@@ -3584,7 +3584,7 @@ we can also define an identical macro to designate a
 procedure that is meant to be mutable (like ~attribute~
 or ~mapping~)
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-syntax !maps
   (syntax-rules (to:)
     ((_ input-types to: output-type + ...)
@@ -3599,7 +3599,7 @@ types and multiple values. We also redefine the ~unquote~
 operator outside of the ~quasiquote~ context to designate
 a type variable (rather than syntax error):
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax-rule (list-of type)
     list)
 
@@ -3663,7 +3663,7 @@ The function commonly known as ~filter~ in SRFI-1 and
 Haskell prelude is named ~only~, because the name ~filter~
 is ambiguous.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define (any satisfying? elements)
     (escape-with return
       (for x in: elements
@@ -3999,14 +3999,6 @@ is ambiguous.
   (define (current-time-ms)::long
     (java.lang.System:currentTimeMillis))
 
-  (define-alias hypotenuse java.lang.Math:hypot)
-
-  (define (clamp lo x hi)
-    (max lo (min x hi)))
-
-  (define (nearby-int x ::real)::int
-    (as int (round x)))
-
   (define (last collection ::sequence)
     (collection (- (length collection) 1)))
 
@@ -4118,7 +4110,7 @@ Our implementation of sets piggybacks on that provided by
 Java. But in the spirit of SRFI-1, we also allow to treat
 lists as sets.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-object (set)::Set
     (define (toString)::String
       (with-output-to-string
@@ -4244,7 +4236,7 @@ design of its standard library isn't one of them.
 For this reason, we define a bunch of convenience procedures
 for operating with Java's collections.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define* (remove-range! elements ::List
                           from: start ::int := 0
                           to: end ::int := (- (length elements) 1))
@@ -4281,7 +4273,7 @@ Because of that, the developers of GRASP had to implement a
 variant of parameters whose instant value is shared between
 theads.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-simple-class SharedThreadLocation (gnu.mapping.ThreadLocation)
 
     (location-name ::gnu.mapping.Symbol)
@@ -4394,7 +4386,7 @@ it may be desirable to propagate the change to the original
 location, which can be achieved with the
 ~parameterize!~ macro:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax parameterize!
     (lambda (stx)
       (syntax-case stx ()
@@ -4429,7 +4421,7 @@ reified, they themselves can't be used for synchronization.
 For this reason we provide a single variable wrapped in a
 closure (which is reified) that we call /a box/:
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax define-box
     (syntax-rules (::)
       ((_ (name)::type initial-value)
@@ -4451,36 +4443,12 @@ closure (which is reified) that we call /a box/:
   
 #+END_SRC
 
-
-*** Numeric type aliases
-
-Real numbers are pervasive in the branches of mathematics
-that have some connection to geometry. Yet their
-interpretation often depends on certain conventions.  A
-fraction of a thing can be expressed using percent, or a
-value between 0 and 1. Angle can be expressed using radians
-(from 0 to 2pi) or degrees (from 0 to 360), and so on.  In
-this section, we present type aliases for the ~real~ type in
-Kawa, to make their interpretation more apparent to the
-reader.
-
-#+BEGIN_SRC scheme :tangle language-extensions.scm
-(define-alias <0.0-1.0> real)
-
-(define-alias percent real)
-
-(define-alias degrees real)
-
-(define-alias radian real)
-
-#+END_SRC
-
 *** Miscellaneous macros, classes and functions
 
 The following definitons will hopefully be explained some
 day in the future.
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-syntax otherwise
     (syntax-rules ()
       ((_)
@@ -4851,7 +4819,7 @@ day in the future.
 *** Testing
 
 
-#+BEGIN_SRC scheme :tangle language-extensions.scm
+#+BEGIN_SRC scheme :tangle language/extensions.scm
   (define-private successful-tests ::int 0)
   (define-private failed-tests ::int 0)
 
@@ -5553,6 +5521,34 @@ by its descendant classes.
 
 #+END_SRC
 
+where the ~nearby-int~ function is defined in the ~(language
+math)~ module.  We also provide a bunch of numeric type
+aliases for the ~real~ type in this module: A fraction of a
+thing can be expressed using percent, or a value between 0
+and 1. Angle can be expressed using radians (from 0 to 2pi)
+or degrees (from 0 to 360), and so on.  In this section, we
+present type aliases for the ~real~ type in Kawa, to make
+their interpretation more apparent to the reader.
+
+#+BEGIN_SRC scheme :tangle language/math.scm :mkdirp yes :noweb no-export
+  <<header>>
+  (module-name (language math))
+  (import (language extensions))
+
+  (define (nearby-int x ::real)::int
+    (as int (round x)))
+
+  (define-alias <0.0-1.0> real)
+
+  (define-alias percent real)
+
+  (define-alias degrees real)
+
+  (define-alias radian real)
+
+#+END_SRC
+
+
 **** The ~FontProxy~ for ~TextPainter~
 
 The implementation of the ~FontProxy~ class that is supposed
@@ -5710,7 +5706,8 @@ recommend reading it.
 #+BEGIN_SRC scheme :tangle test/basic-text-painter.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (test basic-text-painter))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (this-is-a-test!)
 
   <<basic-text-painter>>
@@ -6064,7 +6061,7 @@ that is easiest to get wrong.
 #+BEGIN_SRC scheme :tangle test/comb-as-collection.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (test comb-as-collection))
-  (import (language-extensions))
+  (import (language extensions))
   (this-is-a-test!)
 
   (define-interface Element (Cloneable)
@@ -6651,7 +6648,8 @@ implementation of ~Atom~ for the purpose of a test):
 #+BEGIN_SRC scheme :tangle test/comb-rendering.scm :mkdirp yes :noweb no-export :noweb-scope preceding
   <<header>>
   (module-name (test comb-rendering))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (this-is-a-test!)
 
   <<basic-text-painter>>
@@ -6668,7 +6666,7 @@ implementation of ~Atom~ for the purpose of a test):
     )
 
   <<GRASP-ontology>>
-  
+
   (define-interface Tile (Element)
     (render! path::Cursor)::void
     (width)::real
@@ -7011,7 +7009,8 @@ rendering with our ~TextPainter~.
 #+BEGIN_SRC scheme :tangle test/textual-rendering.scm :mkdirp yes :noweb no-export :noweb-scope preceding
   <<header>>
   (module-name (test textual-rendering))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (this-is-a-test!)
 
   <<basic-text-painter>>
@@ -7028,7 +7027,7 @@ rendering with our ~TextPainter~.
     )
 
   <<GRASP-ontology>>
-  
+
   (define-interface Tile (Element)
     (render! path::Cursor)::void
     (width)::real
@@ -7281,7 +7280,8 @@ We can now test the simplified parser on sample data:
 #+BEGIN_SRC scheme :tangle test/simple-parser.scm :mkdirp yes :noweb no-export :noweb-scope preceding
   <<header>>
   (module-name (test simple-parser))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (this-is-a-test!)
 
   <<basic-text-painter>>
@@ -7298,7 +7298,7 @@ We can now test the simplified parser on sample data:
     )
 
   <<GRASP-ontology>>
-  
+
   (define-interface Tile (Element)
     (render! path::Cursor)::void
     (width)::real
@@ -7773,7 +7773,8 @@ class that will be elaborated in the future.
 #+BEGIN_SRC scheme :tangle test/advanced-parser.scm :mkdirp yes :noweb no-export :noweb-scope preceding
   <<header>>
   (module-name (test advanced-parser))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (this-is-a-test!)
 
   <<basic-text-painter>>
@@ -7790,7 +7791,7 @@ class that will be elaborated in the future.
     )
 
   <<GRASP-ontology>>
-  
+
   (define-interface Tile (Element)
     (render! path::Cursor)::void
     (width)::real
@@ -8093,7 +8094,7 @@ We can now test whether the algorithm works correctly:
 #+BEGIN_SRC scheme :tangle test/serialization.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (test serialization))
-  (import (language-extensions))
+  (import (language extensions))
   (this-is-a-test!)
 
   (define-interface Element (Cloneable)
@@ -8702,7 +8703,7 @@ definitions in a ~(terminal definitions)~ module.
 #+BEGIN_SRC scheme :tangle terminal/definitions.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (terminal definitions))
-  (import (language-extensions))
+  (import (language extensions))
   (import (utils shell))
 
   (define-alias DefaultTerminalFactory
@@ -8825,7 +8826,7 @@ that allows to execute shell commands:
 #+BEGIN_SRC scheme :tangle utils/shell.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (utils shell))
-  (import (language-extensions))
+  (import (language extensions))
 
   (define (shell . command-parts)::(Values string string)
     (let* ((command ::string (apply string-append command-parts))
@@ -8859,7 +8860,7 @@ so that we can collect it using ~netcat~ or a similar utility:
 #+BEGIN_SRC scheme :tangle utils/tcp-output-server.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (utils tcp-output-server))
-  (import (language-extensions))
+  (import (language extensions))
 
   (define (tcp-output-server port::short)::OutputPort
     (let* ((server ::java.net.ServerSocket
@@ -8887,7 +8888,7 @@ stack traces:
 #+BEGIN_SRC scheme :tangle utils/debug.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (utils debug))
-  (import (language-extensions))
+  (import (language extensions))
   (import (kawa regex))
 
   (define (stack-trace ex::java.lang.Throwable)
@@ -9228,7 +9229,8 @@ keys (for moving the cursor left and right), and to the
   |#
   <<header>>
   (module-name (test interactive cursor-navigation))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (import (terminal definitions))
   (import (utils tcp-output-server))
   (import (utils debug))
@@ -9417,7 +9419,7 @@ These operations can be tested non-interactively:
 #+BEGIN_SRC scheme :tangle test/comb-editing.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (test comb-editing))
-  (import (language-extensions))
+  (import (language extensions))
   (this-is-a-test!)
 
   (define-interface Element (Cloneable)
@@ -9640,7 +9642,7 @@ layer/ of keyboard events.
 #+BEGIN_SRC scheme :tangle input/keyboard.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (input keyboard))
-  (import (language-extensions))
+  (import (language extensions))
   
 #+END_SRC
 
@@ -9974,7 +9976,8 @@ As to the main part of the stub, it is defined as follows:
   <<header>>
   (module-name (test interactive editing))
   (import (kawa regex))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (import (terminal definitions))
   (import (utils tcp-output-server))
   (import (utils debug))
@@ -11075,7 +11078,7 @@ of the future versions of this document.)
 *** Splitting up
 
 Although so far we've produced some utility modules, such as
-~(language-extensions)~, ~(utils debug)~, ~(utils shell)~ or
+~(language extensions)~, ~(utils debug)~, ~(utils shell)~ or
 ~(input keyboard)~, the actual content of the application
 was repeated multiple times in the test functions that we've
 developed. We managed to avoid some repetition in typing by
@@ -11145,7 +11148,8 @@ defined them earlier in the text, so we will start with the
 #+BEGIN_SRC scheme :tangle painter/interface.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (painter interface))
-  (import (language-extensions))
+  (import (language extensions))
+  <<painter/interface:dependencies>>
 
   <<painter-subinterfaces>>
 
@@ -11173,7 +11177,8 @@ interface:
 #+BEGIN_SRC scheme :tangle painter/character.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (painter character))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (import (painter interface))
 
   <<BorderCharacters--object-definition>>
@@ -11186,12 +11191,13 @@ interface:
 #+BEGIN_SRC scheme :tangle painter/text.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (painter text))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (import (painter interface))
   (import (painter character))
 
   <<TextPainterFont--object-definition>>
-  
+
   (define-object (TextPainter)::Painter
     <<TextPainter--body>>
     (CharPainter))
@@ -11201,16 +11207,21 @@ interface:
 #+BEGIN_SRC scheme :tangle terminal/painter.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (terminal painter))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (import (painter interface))
   (import (painter character))
   (import (terminal definitions))
+  (import (utils debug))
 
   <<TerminalPainter--prerequisites>>
 
-  (define-object (TerminalPainter terminal ::LanternaScreen)::Painter
+  (define-object (TerminalPainter terminal ::LanternaScreen
+                                  <<TerminalPainter--constructor-arguments>>)
+    ::Painter
     <<TerminalPainter--definition>>
-    (CharPainter))
+    (CharPainter)
+    <<TerminalPainter--initialization>>)
 
 #+END_SRC
 
@@ -11222,7 +11233,7 @@ to out document model, which consists of the
 #+BEGIN_SRC scheme :tangle document/elements.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (document elements))
-  (import (language-extensions))
+  (import (language extensions))
 
   (define-parameter (current-document)::Element
     #!null)
@@ -11251,7 +11262,7 @@ to out document model, which consists of the
 #+BEGIN_SRC scheme :tangle document/model.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (document model))
-  (import (language-extensions))
+  (import (language extensions))
   (import (document elements))
   (import (painter interface))
   (import (utils debug))
@@ -11324,7 +11335,7 @@ type of the ~enchanted~ procedure:
 #+BEGIN_SRC scheme :tangle document/extensions.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (document extensions))
-  (import (language-extensions))
+  (import (language extensions))
   (import (input interaction))
   (import (document elements))
 
@@ -11346,7 +11357,7 @@ one example of this, but we will see some others soon.
 #+BEGIN_SRC scheme :tangle input/interaction.scm :noweb no-export
   <<header>>
   (module-name (input interaction))
-  (import (language-extensions))
+  (import (language extensions))
   (import (input keyboard))
   <<input/interaction:dependencies>>
 
@@ -11387,6 +11398,15 @@ one another.
     <<ConsumeInput--definition>>
     )
 
+  (define-object (PaneBase)::Pane
+
+    (define (render! active?::boolean)::void
+      #!abstract)
+
+    <<PaneBase--definition>>
+    
+    (IgnoreInput))
+
 #+END_SRC
 
 We also need a module to contain the parser and the ~Edit~
@@ -11395,7 +11415,7 @@ operations:
 #+BEGIN_SRC scheme :tangle document/parsing.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (document parsing))
-  (import (language-extensions))
+  (import (language extensions))
   (import (painter interface))
   (import (document elements))
   (import (document model))
@@ -11409,7 +11429,7 @@ Finally we need some definition of the document's editor:
 #+BEGIN_SRC scheme :tangle document/editor.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (document editor))
-  (import (language-extensions))
+  (import (language extensions))
   (import (painter interface))
   (import (input keyboard))
   (import (input interaction))
@@ -11431,7 +11451,7 @@ Finally we need some definition of the document's editor:
 
     <<DocumentEditor--definition>>
 
-    (IgnoreInput)
+    (PaneBase)
     <<DocumentEditor--initialization>>)
 
   (define-parameter (current-editor)::DocumentEditor #!null)
@@ -11469,7 +11489,7 @@ to hold a reference to ~DocumentEditor~ (or some other
 #+BEGIN_SRC scheme :tangle input/application.scm :mkdirp yes :noweb no-export :noweb-scope buffer
   <<header>>
   (module-name (input application))
-  (import (language-extensions))
+  (import (language extensions))
   (import (input interaction))
   (import (input keyboard))
   (import (utils debug))
@@ -11502,7 +11522,7 @@ to hold a reference to ~DocumentEditor~ (or some other
 
     <<GRASP--definition>>
 
-    <<GRASP--base-class>>
+    (PaneBase)
     <<GRASP--initialization>>
     (initialize-key-bindings!))
 
@@ -11524,15 +11544,6 @@ it to the ~content~ (at least for now):
         (content:key-typed! key-code)))
 #+END_SRC
 
-At this moment, we will provide ~(IgnoreInput)~ as GRASP's
-base class, so that we can postpone the implementation of
-input handling methods -- but we might revisit that decision
-in the future:
-
-#+BEGIN_SRC scheme :noweb-ref GRASP--base-class :noweb no-export
-  (IgnoreInput)
-#+END_SRC
-
 We're also going to move the ~<<exit-key-bindings>>~ to
 ~<<GRASP--initialization>>~:
 
@@ -11552,7 +11563,7 @@ in the terminal:
 #+BEGIN_SRC scheme :tangle terminal/runner.scm :mkdirp yes :noweb no-export :noweb-scope buffer
   <<header>>
   (module-name (terminal runner))
-  (import (language-extensions))
+  (import (language extensions))
   (import (terminal definitions))
   (import (input keyboard))
   (import (terminal keymap))
@@ -11582,7 +11593,7 @@ it's going to be called ~grasp-terminal.scm~:
   <<header>>
   (module-name (grasp-terminal))
   (module-compile-options main: #true)
-  (import (language-extensions))
+  (import (language extensions))
   (import (terminal definitions))
   (import (painter interface))
   (import (terminal painter))
@@ -11601,8 +11612,6 @@ it's going to be called ~grasp-terminal.scm~:
       (set! (current-error-port) tcp-server)))
 
   (define terminal ::LanternaScreen (make-terminal-screen))
-
-  (initialize-painter! (TerminalPainter terminal))
 
   (define main ::Application
     (let ((editor ::DocumentEditor (DocumentEditor)))
@@ -11923,10 +11932,11 @@ inside ~DocumentEditor~:
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
   (define-private (move-cursor-vertically! direction ::int)
     ::void
-    (given ((screen-x ::real screen-y ::real
-                      (painter:caret-position)))
+    (given ((x ::real y ::real
+               (painter:caret-position))
+            <<vertical-cursor-movement--bindings>>)
       (when (is cursor:sticky-column < 0)
-        (set! cursor:sticky-column screen-x))
+        (set! cursor:sticky-column x))
       (given ((column ::real cursor:sticky-column)
               (step ::real (* direction
                               (if (is (painter:caret-height) > 0)
@@ -11937,9 +11947,9 @@ inside ~DocumentEditor~:
                                    (- (document:width)
                                       (painter:space-width))))
               (sticky ::Cursor x0 ::real y0 ::real
-                    (document:cursor-under* probe-x screen-y
+                    (document:cursor-under* probe-x y
                                             (Cursor))))
-        (let scan ((probe-y ::real (+ screen-y step)))
+        (let scan ((probe-y ::real (+ y step)))
           (when (is 0 <= probe-y < bottom)
             (unless (given ((probe ::Cursor xp ::real yp ::real
                                    (document:cursor-under*
@@ -12008,7 +12018,8 @@ module):
 #+BEGIN_SRC scheme :tangle input/pointing-devices.scm :noweb no-export
   <<header>>
   (module-name (input pointing-devices))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   <<input/pointing-devices:dependencies>>
 
   (define-interface SupportsPointingDevice ()
@@ -12265,7 +12276,15 @@ or a double tap):
 
 #+END_SRC
 
-We can see that one of the arguments to the
+The ~hypotenuse~ procedure is defined as an alias to JVM's
+built-in:
+
+#+BEGIN_SRC scheme :tangle language/math.scm :noweb no-export
+  (define-alias hypotenuse java.lang.Math:hypot)
+
+#+END_SRC
+
+We can also see that one of the arguments to the
 ~TouchEventProcessor~ (called ~run~) can schedule the run of
 a given procedure ~after~ a desired amount of time, and that
 it returns a handle of that schedule that can be used to
@@ -12274,7 +12293,7 @@ it returns a handle of that schedule that can be used to
 #+BEGIN_SRC scheme :tangle utils/scheduling-interface.scm :noweb no-export
   <<header>>
   (module-name (utils scheduling-interface))
-  (import (language-extensions))
+  (import (language extensions))
 
   (define-interface Cancellable ()
     (cancel)::Cancellable)
@@ -12440,23 +12459,24 @@ also need to update the ~<<terminal-runner>>~:
   (define* (run application ::Application
                 terminal ::LanternaScreen
                 := (make-terminal-screen))
-    (with-painter
-     (TerminalPainter terminal)
-     (lambda ()
-      (with-terminal-screen terminal
-        (terminal:clear)
-        (terminal:refresh)
-        <<terminal-runner--before-spawning-threads>>
-        (let* ((event-queue ::BlockingQueue
-                            (ArrayBlockingQueue 16))
-               (rewriting (future (rewrite-events
-                                   terminal event-queue)))
-               (editing (future (edit application terminal
-                                      event-queue)))
-               (rendering (future (render application
-                                          terminal))))
-          (rendering:setPriority Thread:MIN_PRIORITY)
-          (force editing))))))
+    (let ((event-queue ::BlockingQueue
+                       (ArrayBlockingQueue 16)))
+      (with-painter
+       (TerminalPainter terminal
+                        <<TerminalPainter--arguments>>)
+       (lambda ()
+         (with-terminal-screen terminal
+           (terminal:clear)
+           (terminal:refresh)
+           <<terminal-runner--before-spawning-threads>>
+           (let* ((rewriting (future (rewrite-events
+                                      terminal event-queue)))
+                  (editing (future (edit application terminal
+                                         event-queue)))
+                  (rendering (future (render application
+                                             terminal))))
+             (rendering:setPriority Thread:MIN_PRIORITY)
+             (force editing)))))))
 
 #+END_SRC
 
@@ -13220,7 +13240,7 @@ whatever it did, and the ~document~ that was edited:
 
     <<Move--definition>>
 
-    (IgnoreInput))
+    (PaneBase))
 
 #+END_SRC
 
@@ -13426,7 +13446,8 @@ of the bar that separates those panes).
 #+BEGIN_SRC scheme :tangle input/splits.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (input splits))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (import (input interaction))
   (import (input keyboard))
   (import (input pointing-devices))
@@ -13440,7 +13461,7 @@ of the bar that separates those panes).
     (define-internal focus ::SplitFocus SplitFocus:First)
 
     <<Split--definition>>
-    )
+    (PaneBase))
 
 #+END_SRC
 
@@ -13588,9 +13609,11 @@ but also whenever the terminal window size has changed:
   (application:set-area! 0 0 (resize:getColumns) (resize:getRows))
 #+END_SRC
 
-Obviously the ~set-area!~ method must be implemented by ~Split~
+We're going to add fields ~left~, ~top~, ~width~ and
+~height~ to ~PaneBase~ with a straightforward implementation
+of ~set-area!~:
 
-#+BEGIN_SRC scheme :noweb-ref store-pane-area :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref PaneBase--definition :noweb no-export
   (define-protected left ::real 0)
   (define-protected top ::real 0)
   (define-protected width ::real 1)
@@ -13604,37 +13627,16 @@ Obviously the ~set-area!~ method must be implemented by ~Split~
 
 #+END_SRC
 
-#+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
-  <<store-pane-area>>
-#+END_SRC
-
-but also by ~GRASP~ and the ~DocumentEditor~:
-
-#+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
-  <<store-pane-area>>
-#+END_SRC
+~GRASP~ will also invoke it on all its ~overlays~ and
+~content~:
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
-  (define-protected left ::real 0)
-  (define-protected top ::real 0)
-  (define-protected width ::real 1)
-  (define-protected height ::real 1)
 
   (define (set-area! x::real y::real w::real h::real)::void
-    (set! left x)
-    (set! top y)
-    (set! width w)
-    (set! height h)
+    (super set-area! x y w h)
     (for layer::Pane in: overlays
       (layer:set-area! x y w h))
     (content:set-area! x y w h))
-#+END_SRC
-
-In case of ~Move~ however we can simply ignore that information:
-
-#+BEGIN_SRC scheme :noweb-ref Move--definition :noweb no-export
-  (define (set-area! x::real y::real w::real h::real)::void
-    (values))
 #+END_SRC
 
 In order to be able to determine the width or the height of
@@ -13996,7 +13998,7 @@ and ~set-under-focus!~ that we can easily provide:
        (set! first pane))
       (,SplitFocus:Last
        (set! last pane)))
-    (set-area! left top width height)
+    (self set-area! left top width height)
     #true)
 
   (define (set-under-focus! pane::Pane)::boolean
@@ -14018,7 +14020,7 @@ methods intact:
 
   (define (set-under-focus! pane::Pane)::boolean
     (set! content pane)
-    (pane:set-area! left top width height)
+    (content:set-area! left top width height)
     #true)
 
   <<split-with!--method-definition>>
@@ -14132,6 +14134,15 @@ object:
   (define-object (ReplaceSplit target::Split which::SplitFocus))
 #+END_SRC
 
+where the ~clamp~ is defined in the ~(language math)~ module:
+
+#+BEGIN_SRC scheme :tangle language/math.scm :noweb no-export
+  (define (clamp lo x hi)
+    (max lo (min x hi)))
+
+#+END_SRC
+
+
 We also need to update ~GRASP~'s and ~Split~'s ~receive!~ methods
 to handle the ~ReplaceSplit~ object:
 
@@ -14164,6 +14175,257 @@ to handle the ~ReplaceSplit~ object:
   (ResizeSplit (this) (+ (the left) x) (+ (the top) y))
 #+END_SRC
 
+**** Intermission: animation
+
+When we make splits, they just appear instantaneously on the
+screen, which can get a little bit disorienting if there's
+many of them. And even if it can't, it would just look much
+cooler if it was /animated/.
+
+We don't want things to be complicated, so our ~Animation~
+interface is going to be really simple: it's going to have a
+single method, ~advance!~, that takes a single argument --
+the number of milliseconds since previous frame -- and
+returns a ~boolean~ value: the ~#true~ value means that the
+animation is still in progress and needs to be sustained,
+whereas the ~#false~ value means that the animation has
+ended.
+
+#+BEGIN_SRC scheme :noweb-ref painter-subinterfaces :noweb no-export
+(define-interface Animation ()
+  ;; if this method returns #f, it means
+  ;; that the animation has ended and can be
+  ;; discarded by the animation system
+  (advance! timestep/ms::int)::boolean)
+
+#+END_SRC
+
+We also need to be able to handle animation in various ways,
+most specifically -- to ~play!~ it and to ~stop-playing!~
+it:
+
+#+BEGIN_SRC scheme :noweb-ref painter-subinterfaces :noweb no-export
+  (define-interface CanHandleAnimation ()
+    (play! animation::Animation)::void
+    (playing? animation::Animation)::boolean
+    (stop-playing! animation::Animation)::void
+    )
+  
+#+END_SRC
+
+and just like many times before, we're going to place
+that obligation upon the ~Painter~:
+
+#+BEGIN_SRC scheme :noweb-ref painter-capabilities :noweb no-export
+  CanHandleAnimation
+#+END_SRC
+
+Of course we need to implement this interface in all
+~Painter~ implementations that we have at this point, namely
+~TextPainter~ and ~TerminalPainter~ (plus abstract methods
+in their shared ancestor ~CharPainter~).
+
+#+BEGIN_SRC scheme :noweb-ref CharPainter--body :noweb no-export
+  (define (play! animation::Animation)::void
+    #!abstract)
+
+  (define (playing? animation::Animation)::boolean
+    #!abstract)
+
+  (define (stop-playing! animation::Animation)::void
+    #!abstract)
+
+#+END_SRC
+
+When it comes to ~TextPainter~, it isn't really capable of
+performing any animation, so the ~play!~ method simply
+invokes ~animation~'s ~advance!~ method until it returns
+~#false~, the ~playing?~ method always returns ~#false~,
+and ~stop-playing!~ doesn't do anything:
+
+#+BEGIN_SRC scheme :noweb-ref TextPainter--body :noweb no-export
+  (define (play! animation::Animation)::void
+    (while (animation:advance! 40)))
+
+  (define (playing? animation::Animation)::boolean
+    #false)
+
+  (define (stop-playing! animation::Animation)::void
+    (values))
+
+#+END_SRC
+
+When it comes to the ~TerminalPainter~, however, we're going
+to store all animations that are currently being played in
+a concurrent queue of ~pending-animations~:
+
+#+BEGIN_SRC scheme :noweb-ref TerminalPainter--prerequisites :noweb no-export
+  (define-private pending-animations ::Collection
+    (java.util.concurrent.ConcurrentLinkedQueue))
+
+#+END_SRC
+
+The elements of this queue are going to wrap ~Animation~ in
+a ~Pending~ object that's going to store the time stamp from
+the last time when the ~advance!~ method has been invoked,
+and update it on every invocation (to make the interface
+simple, we're going to extend Kawa's ~Procedue0~ class):
+
+#+BEGIN_SRC scheme :noweb-ref TerminalPainter--prerequisites :noweb no-export
+  (define-object (Pending animation::Animation)
+    ::gnu.mapping.Procedure0
+    (define then ::long (current-time-ms))
+
+    (define (apply0)
+      (let* ((now ::long (current-time-ms))
+             (delta/ms ::long (- now then)))
+        (unless (safely (animation:advance! delta/ms))
+          (pending-animations:remove (this)))
+        (set! then now)))
+
+    )
+
+#+END_SRC
+
+Now, the implementation of the ~play!~ method will add a
+given ~Animation~ to the ~pending-animations~ queue, unless
+it's already present in there, and the ~stop-playing!~
+method will remove it from the queue.
+
+#+BEGIN_SRC scheme :noweb-ref TerminalPainter--definition :noweb no-export
+  (define (play! animation::Animation)::void
+    (unless (any (lambda (pending::Pending)
+                   (eq? pending:animation animation))
+                 pending-animations)
+      (pending-animations:add (Pending animation))))
+
+  (define (stop-playing! animation::Animation)::void
+    (for pending::Pending in: pending-animations
+      (when (eq? pending:animation animation)
+	(pending-animations:remove pending))))
+  
+#+END_SRC
+
+We know that an animation is being played if it can be found
+among ~pending-animations~:
+
+#+BEGIN_SRC scheme :noweb-ref TerminalPainter--definition :noweb no-export
+  (define (playing? animation::Animation)::boolean
+    (any (lambda (pending::Pending)
+           (eq? pending:animation animation))
+         pending-animations))
+  
+#+END_SRC
+
+The ~TerminalPainter~ object will also create a separate
+thread that's going to update animation once every 40
+milliseconds (which amounts to the constant rate of 25
+frames per second). The thread will need the access to the
+event queue that was created by our terminal runner, so it
+needs to be updated too (and we need to pass it as an
+additional constructor argument):
+
+#+BEGIN_SRC scheme :noweb-ref TerminalPainter--constructor-arguments  :noweb no-export
+  queue::BlockingQueue
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref TerminalPainter--arguments  :noweb no-export
+  event-queue
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref TerminalPainter--definition :noweb no-export
+  (define-private animating ::ScheduledTask
+    (let ((scheduler ::Scheduler (ThreadPool 1)))
+      (scheduler:scheduleAtFixedRate
+       (lambda ()
+         (for playing in: pending-animations
+           (queue:put playing)))
+       40 40 TimeUnit:MILLISECONDS)))
+
+#+END_SRC
+
+Now, we can define a class ~DragAnimation~ that takes a
+~Drag~, initial and final positions and duration (in
+milliseconds) and subsequently invokes ~drag!~:
+
+#+BEGIN_SRC scheme :tangle input/animation.scm :mkdirp yes :noweb no-export
+  (module-name (input animation))
+  (import (language extensions))
+  (import (language math))
+  (import (input pointing-devices))
+
+  (define-object (DragAnimation target ::Drag
+                                from ::Position
+                                to ::Position)
+     ::Animation
+     (define duration/ms ::int 1000)
+     (define interpolation ::Tween sine-interpolation)
+     (define progress/ms ::int 0)
+     (define-private previous ::Position (copy from))
+
+     (define (advance! timestep/ms::int)::boolean
+       (increase! progress/ms by: timestep/ms)
+       (if (is progress/ms < duration/ms)
+           (let* ((progress ::float (/ progress/ms duration/ms))
+                  (left ::float (interpolation from:left to:left progress))
+                  (top ::float (interpolation from:top to:top progress))
+                  (dx ::float (- left previous:left))
+                  (dy ::float (- top previous:top)))
+             (target:move! left top dx dy)
+             (set! previous:left left)
+             (set! previous:top top)
+             #true)
+           (let ((vx ::float (/ (- to:left previous:left) timestep/ms))
+                 (vy ::float (/ (- to:top previous:top) timestep/ms)))
+             (target:drop! to:left to:top vx vy)
+             #false))))
+
+#+END_SRC
+
+where ~Tween~ and ~sine-interpolation~ (and other
+interpolations) are defined in the ~(language math)~ module:
+
+#+BEGIN_SRC scheme :tangle language/math.scm :noweb no-export
+
+  (define-constant pi/4 (atan 1))
+
+  (define-constant pi/2 (* 2 pi/4))
+
+  (define-constant pi (* pi/2 2))
+
+  (define-alias Tween
+    (maps (initial::real final::real progress::real) to: real))
+
+  (define (sine-interpolation initial-value::real
+                              final-value::real
+                              progress::real)
+    ::real
+    (cond
+     ((is progress <= 0) initial-value)
+     ((is progress >= 1) final-value)
+     (else
+      (+ initial-value
+         (* (- final-value initial-value)
+            (sin (* progress pi/2)))))))
+
+  (define (linear-interpolation initial-value::real
+                                final-value::real
+                                progress::real)
+    ::real
+    (cond
+     ((is progress <= 0)
+      initial-value)
+     ((is progress >= 1)
+      final-value)
+     (else
+      (+ initial-value
+         (* progress
+            (- initial-value
+               final-value))))))
+
+#+END_SRC
+
+
 
 **** Scrolling (and zooming, and rotating)
 
@@ -14182,7 +14444,8 @@ before rendering and input processing:
 #+BEGIN_SRC scheme :tangle painter/transforms.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (painter transforms))
-  (import (language-extensions))
+  (import (language extensions))
+  (import (language math))
   (import (painter interface))
 
   (define-interface Transform ()
@@ -14287,20 +14550,32 @@ previously defined functions, such as ~render!~, ~tap!~,
 We also need to somehow enable the user to perform the
 scrolling:
 
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
+  (define-internal (scroll-by! amount::real)::void
+    (transform:translate-by!
+     0 amount
+     (max 0 (- (document:width) (the width)))
+     (max 0 (- (document:height) (the height)))))
+
+  (define (scroll-up!)::void
+    (scroll-by! (painter:min-line-height)))
+  
+  (define (scroll-down!)::void
+    (scroll-by! (- (painter:min-line-height))))
+
+#+END_SRC
+
+
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! 'page-up
     (lambda (code::KeyCode)
       (given ((editor ::DocumentEditor (current-editor)))
-        (editor:transform:translate-by!
-         0 (painter:min-line-height)
-         editor:width editor:height))))
+        (editor:scroll-up!))))
 
   (set-key! 'page-down
     (lambda (code::KeyCode)
       (given ((editor ::DocumentEditor (current-editor)))
-        (editor:transform:translate-by!
-         0 (- (painter:min-line-height))
-         editor:width editor:height))))
+        (editor:scroll-down!))))
 
 #+END_SRC
 
@@ -14319,7 +14594,7 @@ This section contains code that is too lengthy to be
 incorporated into the main body of text, but is still
 required for the project to run.
 
-** Keyboard initialization
+** Keyboard initialiaztion
 
 *** Keyboard initialization of Android client
 
@@ -14327,7 +14602,7 @@ required for the project to run.
 
 <<header>>
 (module-name (android keymap))
-(import (language-extensions))
+(import (language extensions))
 (import (input keyboard))
 
 (define-alias KeyEvent android.view.KeyEvent)
@@ -14815,7 +15090,7 @@ required for the project to run.
 #+BEGIN_SRC scheme :tangle terminal/keymap.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (terminal keymap))
-  (import (language-extensions))
+  (import (language extensions))
   (import (terminal definitions))
   (import (input keyboard))
 
@@ -15133,7 +15408,7 @@ required for the project to run.
 #+BEGIN_SRC scheme :tangle desktop/keymap.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (desktop keymap))
-  (import (language-extensions))
+  (import (language extensions))
   (import (input keyboard))
 
   (define-alias KeyEvent java.awt.event.KeyEvent)
