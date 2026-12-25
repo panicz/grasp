@@ -2611,7 +2611,7 @@ give it a better name: we call it ~given~.
          #'(let ((value (first-of-values binding)))
              (and (instance? value type)
                   value
-                  (let ((name ::type value))
+                  (let ((name ::type (as type value)))
                     (given rest
                       . body)))))
 
