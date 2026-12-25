@@ -14493,61 +14493,62 @@ make use of animation:
   (set-key! '(ctrl t)
     (lambda (key-code::KeyCode)
       (given ((new ::Split (self split-with! SplitBeside))
-  	    (left bar right (new:part-sizes))
-  	    (y ::real (+ new:top (quotient new:height 2))))
+              (left bar right (new:part-sizes))
+              (y ::real (+ new:top (quotient new:height 2))))
         (set! new:proportion 0.0)
         (painter:play!
          (DragAnimation
-  	(this)
-  	(ResizeSplit new new:left y)
-  	(Position left: new:left top: y)
-  	(Position left: (+ new:left left) top: y))))))
+          (this)
+          (ResizeSplit new new:left y)
+          (Position left: new:left top: y)
+          (Position left: (+ new:left left) top: y))))))
+
+  (for combination in: '((ctrl shift t) (alt shift t))
+    (set-key! combination
+      (lambda (key-code::KeyCode)
+        (given ((new ::Split (self split-with! SplitBelow))
+                (top bar bottom (new:part-sizes))
+                (x ::real (+ new:left (quotient new:width 2))))
+          (set! new:proportion 0.0)
+          (painter:play!
+           (DragAnimation
+            (this)
+            (ResizeSplit new x new:top)
+            (Position left: x top: new:top)
+            (Position left: x top: (+ new:top top))))))))
 
   (set-key! '(alt t)
     (lambda (key-code::KeyCode)
-      (given ((new ::Split (self split-with! SplitBelow))
-  	    (top bar bottom (new:part-sizes))
-  	    (x ::real (+ new:left (quotient new:width 2))))
-        (set! new:proportion 0.0)
-        (painter:play!
-         (DragAnimation
-  	(this)
-  	(ResizeSplit new x new:top)
-  	(Position left: x top: new:top)
-  	(Position left: x top: (+ new:top top)))))))
-
-  (set-key! '(ctrl y)
-    (lambda (key-code::KeyCode)
       (given ((parent ::PaneBase (self split-parent))
-  	    (p ::CanHandleSplits parent)
-  	    (target ::Split (p:under-focus))
-  	    (bar-width ::real (painter:split-bar-width))
-  	    (bar-height ::real (painter:split-bar-height))
-  	    (target-position ::Position
-  			     (match target:focus
-  			       (,SplitFocus:Last
-  				(Position
-  				 left: (- parent:left
-  					  bar-width)
-  				 top: (- parent:top
-  					 bar-height)))
-  			       (,SplitFocus:First
-  				(Position left: (+ parent:left
-  						   parent:width
-  						   bar-width)
-  					  top: (+ parent:top
-  						  parent:height
-  						  bar-height)))))
-  	    (x (+ parent:left (floor (* target:proportion
-  					parent:width))))
-  	    (y (+ parent:top (floor (* target:proportion
-  				       parent:height)))))
+              (p ::CanHandleSplits parent)
+              (target ::Split (p:under-focus))
+              (bar-width ::real (painter:split-bar-width))
+              (bar-height ::real (painter:split-bar-height))
+              (target-position ::Position
+                               (match target:focus
+                                 (,SplitFocus:Last
+                                  (Position
+                                   left: (- parent:left
+                                            bar-width)
+                                   top: (- parent:top
+                                           bar-height)))
+                                 (,SplitFocus:First
+                                  (Position left: (+ parent:left
+                                                     parent:width
+                                                     bar-width)
+                                            top: (+ parent:top
+                                                    parent:height
+                                                    bar-height)))))
+              (x (+ parent:left (floor (* target:proportion
+                                          parent:width))))
+              (y (+ parent:top (floor (* target:proportion
+                                         parent:height)))))
         (painter:play!
          (DragAnimation
-  	(this)
-  	(ResizeSplit target x y)
-  	(Position left: x top: y)
-  	target-position)))))
+          (this)
+          (ResizeSplit target x y)
+          (Position left: x top: y)
+          target-position)))))
 
 #+END_SRC
 
@@ -14581,7 +14582,7 @@ before rendering and input processing:
     (outside-in x::real y::real)::(Values real real)
     (inside-out x::real y::real)::(Values real real)
     (within action::(maps () to: ,A))::,A
-    (translate-by! x::real y::real width::real height::real)::void
+    (translated-by x::real y::real width::real height::real)::Transform
     <<Transform--interface-definition>>
     )
 
@@ -14603,11 +14604,11 @@ The simplest implementation of ~Transform~ is ~Translation~:
     (define (within action::(maps () to: ,A))::,A
       (painter:with-translation left top action))
 
-    (define (translate-by! dx::real dy::real
+    (define (translated-by dx::real dy::real
                            width::real height::real)
-      ::void
-      (set! left (clamp (- width) (+ left dx) 0))
-      (set! top (clamp (- height) (+ top dy) 0)))
+      ::Transform
+      (Translation left: (clamp (- width) (+ left dx) 0)
+                   top: (clamp (- height) (+ top dy) 0)))
 
     <<Translation-definition>>
     )
@@ -14681,19 +14682,19 @@ scrolling:
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--definition :noweb no-export
   (define-internal (scroll-by! amount::real)::void
-    (transform:translate-by!
-     0 amount
-     (max 0 (- (document:width) (the width)))
-     (max 0 (- (document:height) (the height)))))
+    (set! transform
+          (transform:translated-by
+           0 amount
+           (max 0 (- (document:width) (the width)))
+           (max 0 (- (document:height) (the height))))))
 
   (define (scroll-up!)::void
-    (scroll-by! (painter:min-line-height)))
-  
+    (scroll-by! 1 #;(painter:min-line-height)))
+
   (define (scroll-down!)::void
-    (scroll-by! (- (painter:min-line-height))))
+    (scroll-by! -1 #;(- (painter:min-line-height))))
 
 #+END_SRC
-
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! 'page-up
@@ -14708,6 +14709,25 @@ scrolling:
 
 #+END_SRC
 
+Now, we can notice one more thing: when our cursor goes off
+the screen, nothing happens. But what should happen is that
+the document transform should be adjusted to make the cursor
+visible.
+
+There are various strategies to do this. For example, if you
+scroll the cursor beyond the screen in an unconfigured
+Emacs, it centers the camera around the cursor. When you do
+the same in Windows Notepad, it just scrolls the view one
+line up or down. And if you're using Vim, it doesn't let you
+to scroll beyond the screen by default, and it scrolls the
+view to make sure that the cursor always stays within a
+certain margin to the screen's edge.
+
+Itay Keren made a good review of camera scrolling in
+computer games for 2015 Game Developers Conference, which is
+where we can draw inspiration from:
+
+https://www.youtube.com/watch?v=pdvCO97jOQk
 
 
 
