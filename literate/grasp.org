@@ -11490,12 +11490,14 @@ to hold a reference to ~DocumentEditor~ (or some other
   <<header>>
   (module-name (input application))
   (import (language extensions))
+  (import (painter interface))
   (import (input interaction))
   (import (input keyboard))
   (import (utils debug))
   <<input/application:dependencies>>
 
   (define-object (GRASP content::Pane)::Application
+    <<GRASP--other-implemented-interfaces>>
 
     (define-private key-bindings
       ::(!maps (KeyCode) to: (maybe (maps (KeyCode) to: boolean)))
@@ -11934,7 +11936,7 @@ inside ~DocumentEditor~:
     ::void
     (given ((x ::real y ::real
                (painter:caret-position))
-            <<vertical-cursor-movement--bindings>>)
+  	  <<vertical-cursor-movement--bindings>>)
       (when (is cursor:sticky-column < 0)
         (set! cursor:sticky-column x))
       (given ((column ::real cursor:sticky-column)
@@ -12671,7 +12673,8 @@ returns the last result of that method:
   (define-object (Resize target ::Resizable
                          cursor ::Cursor
                          document ::Document
-                         initial-width ::real initial-height ::real
+                         initial-width ::real
+  		       initial-height ::real
                          anchor ::ResizeAnchor)
     ::Drag
 
@@ -13455,7 +13458,11 @@ of the bar that separates those panes).
 
   (define-enum SplitFocus (First Last))
 
+  <<Split--prerequisites>>
+
   (define-object (Split first::Pane last::Pane)::Pane
+    <<Split--other-implemented-interfaces>>
+    
     (define-internal proportion ::<0.0-1.0> 0.5)
 
     (define-internal focus ::SplitFocus SplitFocus:First)
@@ -13538,8 +13545,22 @@ Of course, ~Split~ still needs to provide abstract placeholders
 for these methods:
 
 #+BEGIN_SRC scheme :noweb-ref Split--definition :noweb no-export
-  (define-protected (part-sizes)::(Values real real real)
+  (define-protected (bar-size)::real
     #!abstract)
+
+  (define-protected (total-size)::real
+    #!abstract)
+
+  (define-internal (part-sizes-at proportion ::<0.0-1.0>)
+    ::(Values real real real)
+    (let* ((bar ::real (bar-size))
+  	 (size ::real (- (total-size) bar))
+           (first-size ::real (ceiling (* proportion size)))
+           (last-size ::real (- size first-size)))
+      (values first-size bar last-size)))
+
+  (define-protected (part-sizes)::(Values real real real)
+    (part-sizes-at proportion))
 
   (define-protected (draw-bar!)::void
     #!abstract)
@@ -13631,7 +13652,6 @@ of ~set-area!~:
 ~content~:
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--definition :noweb no-export
-
   (define (set-area! x::real y::real w::real h::real)::void
     (super set-area! x y w h)
     (for layer::Pane in: overlays
@@ -13652,8 +13672,8 @@ At this point it is sufficient that we implement these methods
 in ~CharPainter~:
 
 #+BEGIN_SRC scheme :noweb-ref CharPainter--body :noweb no-export
-  (define (split-bar-width)::real (as int 1))
-  (define (split-bar-height)::real (as int 1))
+  (define (split-bar-width)::real 1)
+  (define (split-bar-height)::real 1)
 #+END_SRC
 
 But of course in addition to merely providing sizes, we also
@@ -13685,40 +13705,32 @@ implementations for ~CharPainter~:
          (put! #\█ 0 i)))
 #+END_SRC
 
-This allows us to define the ~draw-bar!~ method for both
-subclasses of ~Split~:
+This allows us to define the ~draw-bar!~ and ~bar-size~
+methods for both subclasses of ~Split~. Having ~width~ and
+~height~ in the ~PaneBase~ also allows us to define
+~total-size~:
 
 #+BEGIN_SRC scheme :noweb-ref SplitBeside--definition :noweb no-export
   (define-protected (draw-bar!)::void
     (painter:draw-vertical-split! height))
 
+  (define-protected (bar-size)::real
+    (painter:split-bar-width))
+
+  (define-protected (total-size)::real
+    (the width))
+  
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref SplitBelow--definition :noweb no-export
   (define-protected (draw-bar!)::void
     (painter:draw-horizontal-split! width))
+  
+  (define-protected (bar-size)::real
+    (painter:split-bar-height))
 
-#+END_SRC
-
-We are also ready to define the ~part-sizes~ methods:
-
-#+BEGIN_SRC scheme :noweb-ref SplitBeside--definition :noweb no-export
-  (define-protected (part-sizes)::(Values real real real)
-    (let* ((bar-width ::real (painter:split-bar-width))
-           (width* ::real (- width bar-width))
-           (first-width ::real (ceiling (* proportion width*)))
-           (last-width ::real (- width* first-width)))
-      (values first-width bar-width last-width)))
-
-#+END_SRC
-
-#+BEGIN_SRC scheme :noweb-ref SplitBelow--definition :noweb no-export
-  (define-protected (part-sizes)::(Values real real real)
-    (let* ((bar-height ::real (painter:split-bar-height))
-           (height* ::real (- height bar-height))
-           (first-height ::real (ceiling (* proportion height*)))
-           (last-height ::real (- height* first-height)))
-      (values first-height bar-height last-height)))
+  (define-protected (total-size)::real
+    (the height))
 
 #+END_SRC
 
@@ -13729,7 +13741,7 @@ it doesn't know how). But we can fix that!
 #+BEGIN_SRC scheme :noweb-ref SplitBeside--definition :noweb no-export
   (define (set-area! x::real y::real w::real h::real)::void
     (super set-area! x y w h)
-    (given ((first-width bar-width last-width (part-sizes)))
+    (given ((first-width bar-width last-width (self part-sizes)))
       (first:set-area! left top first-width height)
       (last:set-area! (+ left first-width bar-width) top
                       last-width height)))
@@ -13739,7 +13751,7 @@ it doesn't know how). But we can fix that!
 #+BEGIN_SRC scheme :noweb-ref SplitBelow--definition :noweb no-export
   (define (set-area! x::real y::real w::real h::real)::void
     (super set-area! x y w h)
-    (given ((first-height bar-height last-height (part-sizes)))
+    (given ((first-height bar-height last-height (self part-sizes)))
       (first:set-area! left top width first-height)
       (last:set-area! left (+ top first-height bar-height)
                       width last-height)))
@@ -13953,12 +13965,13 @@ whose ~first~ part is the old ~Pane~, and whose ~last~ part
 is its ~clone~.
 
 #+BEGIN_SRC scheme :noweb-ref split-with!--method-definition :noweb no-export
-  (define (split-with! SplitType::(SubclassOf Split))::void
+  (define (split-with! SplitType::(SubclassOf Split))::Split
     (match (under-focus)
       (split::Split
        (split:split-with! SplitType))
       (target::Pane
-       (set-under-focus! (SplitType target (copy target))))))
+       (set-under-focus! (SplitType target (copy target)))
+       (under-focus))))
 
 #+END_SRC
 
@@ -13970,6 +13983,14 @@ if it is a ~Split~, we ~unsplit!~ the ~Split~ ~under-focus~
 recursively.
 
 #+BEGIN_SRC scheme :noweb-ref unsplit!--method-definition :noweb no-export
+  (define (split-parent)::Pane
+    (given* ((split ::Split (under-focus)))
+      (match (split:under-focus)
+        (another::Split
+         (split:split-parent))
+        (terminal::Pane
+         (this)))))
+
   (define (unsplit!)::void
     (given ((split ::Split (under-focus)))
       (match (split:under-focus)
@@ -13977,7 +13998,7 @@ recursively.
          (split:unsplit!))
         (terminal::Pane
          (set-under-focus! terminal)))))
-  
+
 #+END_SRC
 
 Both these methods lean on the presence of ~under-focus~
@@ -14062,25 +14083,48 @@ practice only the ~DocumentEditor~ matters currently):
     (Split first last))
 #+END_SRC
 
+We are also going to be explicit about the idea that both
+~Split~ and ~GRASP~ ~CanHandleSplits~:
+
+#+BEGIN_SRC scheme :noweb-ref Split--prerequisites :noweb no-export
+  (define-interface CanHandleSplits (Pane)
+    (under-focus)::Pane
+    (set-under-focus! pane::Pane)::boolean
+    (split-parent)::Pane
+    )
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref Split--other-implemented-interfaces :noweb no-export
+  ::CanHandleSplits
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--other-implemented-interfaces :noweb no-export
+  ::CanHandleSplits
+#+END_SRC
+
 At this point the only thing that's left is to bind
 ~split-with!~ and ~unsplit!~ to keyboard. We're going to use
 ~(ctrl t)~ and ~(alt t)~ for making splits, and ~(ctrl alt
 t)~ for removing them (because the shape of the letter ~T~
 resembles a split)
 
-#+BEGIN_SRC scheme :noweb-ref GRASP--initialize-key-bindings! :noweb no-export
+#+BEGIN_SRC scheme :noweb-ref split-key-bindings :noweb no-export
   (set-key! '(ctrl t)
     (lambda (key-code::KeyCode)
       (self split-with! SplitBeside)))
 
   (set-key! '(alt t)
-    (lambda (key-code::KeyCode)    
+    (lambda (key-code::KeyCode)
       (self split-with! SplitBelow)))
 
   (set-key! '(ctrl alt t)
-    (lambda (key-code::KeyCode)    
+    (lambda (key-code::KeyCode)
       (self unsplit!)))
 
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref GRASP--initialize-key-bindings! :noweb no-export
+  <<split-key-bindings>>
 #+END_SRC
 
 We can also see that when we ~SplitBeside~ and try to drag
@@ -14093,6 +14137,14 @@ translation is fairly straightforward:
 
 #+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export :noweb-override yes
   (Move target document (+ (the left) (- x x0)) (+ (the top) (- y y0)) undo)
+#+END_SRC
+
+We also need to account for the offset of the current pane
+when dealing with vertical cursor movement:
+
+#+BEGIN_SRC scheme :noweb-ref vertical-cursor-movement--bindings :noweb no-export
+  (x (- x (the left)))
+  (y (- y (the top)))
 #+END_SRC
 
 ***** Resizing splits with a pointing device
@@ -14124,11 +14176,14 @@ object:
       ::void
       (cond
        ((is target:proportion <= 0)
-        (destination:receive! (ReplaceSplit target SplitFocus:Last)
-                              x y))
+        (destination:receive!
+         (ReplaceSplit target SplitFocus:Last)
+         x y))
+       
        ((is target:proportion >= 1)
-        (destination:receive! (ReplaceSplit target SplitFocus:First)
-                              x y))))
+        (destination:receive!
+         (ReplaceSplit target SplitFocus:First)
+         x y))))
     )
 
   (define-object (ReplaceSplit target::Split which::SplitFocus))
@@ -14352,33 +14407,43 @@ milliseconds) and subsequently invokes ~drag!~:
   (module-name (input animation))
   (import (language extensions))
   (import (language math))
+  (import (painter interface))
   (import (input pointing-devices))
 
-  (define-object (DragAnimation target ::Drag
-                                from ::Position
-                                to ::Position)
-     ::Animation
-     (define duration/ms ::int 1000)
-     (define interpolation ::Tween sine-interpolation)
-     (define progress/ms ::int 0)
-     (define-private previous ::Position (copy from))
+  (define-object (DragAnimation
+  		background ::Receptive
+  		target ::Drag
+                  from ::Position
+                  to ::Position)
+    ::Animation
+    (define duration/ms ::int 500)
+    (define interpolation ::Tween sine-interpolation)
+    (define progress/ms ::int 0)
+    (define-private previous ::Position (copy from))
 
-     (define (advance! timestep/ms::int)::boolean
-       (increase! progress/ms by: timestep/ms)
-       (if (is progress/ms < duration/ms)
-           (let* ((progress ::float (/ progress/ms duration/ms))
-                  (left ::float (interpolation from:left to:left progress))
-                  (top ::float (interpolation from:top to:top progress))
-                  (dx ::float (- left previous:left))
-                  (dy ::float (- top previous:top)))
-             (target:move! left top dx dy)
-             (set! previous:left left)
-             (set! previous:top top)
-             #true)
-           (let ((vx ::float (/ (- to:left previous:left) timestep/ms))
-                 (vy ::float (/ (- to:top previous:top) timestep/ms)))
-             (target:drop! to:left to:top vx vy)
-             #false))))
+    (define (advance! timestep/ms::int)::boolean
+      (increase! progress/ms by: timestep/ms)
+      (if (is progress/ms < duration/ms)
+          (let* ((progress ::float (/ progress/ms
+  				    duration/ms))
+                 (left ::float (interpolation
+  			      from:left to:left
+  			      progress))
+                 (top ::float (interpolation
+  			     from:top to:top
+  			     progress))
+                 (dx ::float (- left previous:left))
+                 (dy ::float (- top previous:top)))
+            (target:move! left top dx dy)
+            (set! previous:left left)
+            (set! previous:top top)
+            #true)
+          (let ((vx ::float (/ (- to:left previous:left)
+  			     timestep/ms))
+                (vy ::float (/ (- to:top previous:top)
+  			     timestep/ms)))
+            (target:drop! background to:left to:top vx vy)
+            #false))))
 
 #+END_SRC
 
@@ -14403,28 +14468,92 @@ interpolations) are defined in the ~(language math)~ module:
     (cond
      ((is progress <= 0) initial-value)
      ((is progress >= 1) final-value)
-     (else
-      (+ initial-value
-         (* (- final-value initial-value)
-            (sin (* progress pi/2)))))))
+     (else (+ initial-value
+  	    (* (- final-value initial-value)
+                 (sin (* progress pi/2)))))))
 
   (define (linear-interpolation initial-value::real
                                 final-value::real
                                 progress::real)
     ::real
     (cond
-     ((is progress <= 0)
-      initial-value)
-     ((is progress >= 1)
-      final-value)
-     (else
-      (+ initial-value
-         (* progress
-            (- initial-value
-               final-value))))))
+     ((is progress <= 0) initial-value)
+     ((is progress >= 1) final-value)
+     (else (+ initial-value
+  	    (* progress
+                 (- final-value
+  		  initial-value))))))
 
 #+END_SRC
 
+We can now override the key bindings for handling splits to
+make use of animation:
+
+#+BEGIN_SRC scheme :noweb-ref split-key-bindings :noweb no-export :noweb-override yes
+  (set-key! '(ctrl t)
+    (lambda (key-code::KeyCode)
+      (given ((new ::Split (self split-with! SplitBeside))
+  	    (left bar right (new:part-sizes))
+  	    (y ::real (+ new:top (quotient new:height 2))))
+        (set! new:proportion 0.0)
+        (painter:play!
+         (DragAnimation
+  	(this)
+  	(ResizeSplit new new:left y)
+  	(Position left: new:left top: y)
+  	(Position left: (+ new:left left) top: y))))))
+
+  (set-key! '(alt t)
+    (lambda (key-code::KeyCode)
+      (given ((new ::Split (self split-with! SplitBelow))
+  	    (top bar bottom (new:part-sizes))
+  	    (x ::real (+ new:left (quotient new:width 2))))
+        (set! new:proportion 0.0)
+        (painter:play!
+         (DragAnimation
+  	(this)
+  	(ResizeSplit new x new:top)
+  	(Position left: x top: new:top)
+  	(Position left: x top: (+ new:top top)))))))
+
+  (set-key! '(ctrl y)
+    (lambda (key-code::KeyCode)
+      (given ((parent ::PaneBase (self split-parent))
+  	    (p ::CanHandleSplits parent)
+  	    (target ::Split (p:under-focus))
+  	    (bar-width ::real (painter:split-bar-width))
+  	    (bar-height ::real (painter:split-bar-height))
+  	    (target-position ::Position
+  			     (match target:focus
+  			       (,SplitFocus:Last
+  				(Position
+  				 left: (- parent:left
+  					  bar-width)
+  				 top: (- parent:top
+  					 bar-height)))
+  			       (,SplitFocus:First
+  				(Position left: (+ parent:left
+  						   parent:width
+  						   bar-width)
+  					  top: (+ parent:top
+  						  parent:height
+  						  bar-height)))))
+  	    (x (+ parent:left (floor (* target:proportion
+  					parent:width))))
+  	    (y (+ parent:top (floor (* target:proportion
+  				       parent:height)))))
+        (painter:play!
+         (DragAnimation
+  	(this)
+  	(ResizeSplit target x y)
+  	(Position left: x top: y)
+  	target-position)))))
+
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref input/application:dependencies :noweb no-export
+  (import (input animation))
+#+END_SRC
 
 
 **** Scrolling (and zooming, and rotating)
