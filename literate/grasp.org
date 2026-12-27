@@ -790,6 +790,9 @@ our code:
   (define-alias Thread java.lang.Thread)
   (define-alias ArrayBlockingQueue java.util.concurrent.ArrayBlockingQueue)
   (define-alias BlockingQueue java.util.concurrent.BlockingQueue)
+  (define-alias Queue java.util.Queue)
+  (define-syntax-rule (QueueOf type) Queue)
+  
   (define-alias ThreadPool java.util.concurrent.ScheduledThreadPoolExecutor)
   (define-alias Scheduler java.util.concurrent.ScheduledExecutorService)
   (define-alias ScheduledTask java.util.concurrent.ScheduledFuture)
@@ -9837,7 +9840,7 @@ that of ~cursor-navigation~ -- the main difference is that
 ~<<terminal-document-cursor-navigation>>~ is replaced with
 ~<<terminal-input-processing>>~, which is defined in a very
 similar, but slightly more abstract way, to invoke the
-~key-typed!~ method of the ~main~ ~Application~.
+~key-typed!~ method of the ~application~.
 
 #+BEGIN_SRC scheme :noweb-ref terminal-input-processing :noweb no-export
   (define (edit application ::Application
@@ -10075,8 +10078,7 @@ As to the main part of the stub, it is defined as follows:
     (define (key-typed! key-code::KeyCode)::boolean
       (parameterize ((current-cursor (the cursor))
                      (current-document (the document)))
-        (given ((action ::Edit (key-press-action key-code)))
-          <<DocumentEditor-key-typed-body>>)))
+        <<DocumentEditor-key-typed-body>>))
 
     (define-private (normalize-spaces s::string)::string
       (regex-replace* "\\s+" (regex-replace* "\n" s "") " "))
@@ -10182,7 +10184,8 @@ define the ~key-typed!~ method of the ~DocumentEditor~ class
 to execute its ~perform!~ method:
 
 #+BEGIN_SRC scheme :noweb no-export :noweb-ref DocumentEditor-key-typed-body
-  (given ((cursor ::Cursor (current-cursor))
+  (given ((action ::Edit (key-press-action key-code))
+          (cursor ::Cursor (current-cursor))
           (document ::Document (current-document))
           (undo ::Edit (action:perform! document)))
     (cursor:assign! (undo:position))
@@ -10191,11 +10194,6 @@ to execute its ~perform!~ method:
 
 #+END_SRC
 
-The ~Edit-performed~ part is currently empty, but it will be
-elaborated later:
-
-#+BEGIN_SRC scheme :noweb-ref Edit-performed :noweb no-export
-#+END_SRC
 
 Of course, in order for it to work, we need ~Cursor~
 to implement the ~assign!~ method:
@@ -11377,6 +11375,11 @@ one example of this, but we will see some others soon.
      <<application-capabilities>>)
     (running?)::boolean)
 
+  (define application ::Application #!null)
+
+  (define (initialize-application! app::Application)::void
+    (set! application app))
+
 #+END_SRC
 
 
@@ -11445,6 +11448,7 @@ Finally we need some definition of the document's editor:
       . actions))
 
   (define-object (DocumentEditor)::Pane
+    <<DocumentEditor--other-implemented-interfaces>>
     (define document ::Document (Document))
 
     (define cursor ::Cursor (Cursor))
@@ -11466,9 +11470,8 @@ where ~DocumentEditor~ implements at least ~key-typed!~ and
 
   (define (key-typed! key-code::KeyCode)::boolean
     (with-editor-context
-     (given ((action ::Edit (key-press-action key-code)))
-       <<DocumentEditor-key-typed-body>>
-       #true)))
+     <<DocumentEditor-key-typed-body>>)
+    #true)
 
   (define (render! active?::boolean)::void
     <<DocumentEditor:render!--body>>)
@@ -11615,9 +11618,9 @@ it's going to be called ~grasp-terminal.scm~:
 
   (define terminal ::LanternaScreen (make-terminal-screen))
 
-  (define main ::Application
-    (let ((editor ::DocumentEditor (DocumentEditor)))
-      (call-with-input-string "
+  (initialize-application!
+   (let ((editor ::DocumentEditor (DocumentEditor)))
+     (call-with-input-string "
   (define (! n) ; int to int
   (if (is n <= 1)
      1           
@@ -11631,11 +11634,11 @@ it's going to be called ~grasp-terminal.scm~:
   ,(e.g. ,@(! 5) ===> 120)
 
   "
-        (lambda (port)
-          (read-list from: port into: editor:document)))
-      (GRASP editor)))
+       (lambda (port)
+         (read-list from: port into: editor:document)))
+     (GRASP editor)))
 
-  (run main terminal)
+  (run application terminal)
   (exit)
 #+END_SRC
 
@@ -14592,8 +14595,8 @@ The simplest implementation of ~Transform~ is ~Translation~:
 
 #+BEGIN_SRC scheme :tangle painter/transforms.scm :noweb no-export
   (define-object (Translation)::Transform
-    (define left ::real 0.0)
-    (define top ::real 0.0)
+    (define left ::float 0.0)
+    (define top ::float 0.0)
 
     (define (outside-in x::real y::real)::(Values real real)
       (values (- x left) (- y top)))
@@ -14610,7 +14613,7 @@ The simplest implementation of ~Transform~ is ~Translation~:
       (Translation left: (clamp (- width) (+ left dx) 0)
                    top: (clamp (- height) (+ top dy) 0)))
 
-    <<Translation-definition>>
+    <<Translation--definition>>
     )
 
 #+END_SRC
@@ -14653,7 +14656,8 @@ previously defined functions, such as ~render!~, ~tap!~,
      (lambda ()
        (transform:within
         (lambda ()
-          (document:render! (Cursor)))))))
+          (document:render! (Cursor))
+          <<DocumentEditor--post-rendering>>)))))
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--tap! :noweb no-export :noweb-override yes
@@ -14721,13 +14725,147 @@ the same in Windows Notepad, it just scrolls the view one
 line up or down. And if you're using Vim, it doesn't let you
 to scroll beyond the screen by default, and it scrolls the
 view to make sure that the cursor always stays within a
-certain margin to the screen's edge.
+certain margin to the screen's edge. And if you're using a
+type writer, the caret position is always in the middle of
+the view, and the document position changes with every key
+stroke (but the very notion of /cursor movement/ has little
+sense in that context).
 
-Itay Keren made a good review of camera scrolling in
-computer games for 2015 Game Developers Conference, which is
-where we can draw inspiration from:
+However, if we want any of those strategies to work, we need
+to keep track of cursor after each typed key. However, since
+we don't know about the cursor's screen position immediately
+after editing, and have to wait until rendering finishes,
+we need a way to postpone an action until rendering finished.
 
-https://www.youtube.com/watch?v=pdvCO97jOQk
+We will acheive that by adding a queue of actions do
+~DocumentEditor~:
+
+#+BEGIN_SRC scheme :noweb no-export :noweb-ref DocumentEditor--definition
+  (define-private post-rendering-actions ::(QueueOf (maps () to: void))
+    (java.util.concurrent.ConcurrentLinkedQueue))
+
+#+END_SRC
+
+and then executing each of the scheduled actions after
+rendering the ~DocumentEditor~'s content:
+
+#+BEGIN_SRC scheme :noweb no-export :noweb-ref DocumentEditor--post-rendering
+  (while (not (post-rendering-actions:isEmpty))
+    ((post-rendering-actions:poll)))
+
+#+END_SRC
+
+and whenever the cursor changes after a key is typed, we
+request to adjust the view:
+
+#+BEGIN_SRC scheme :noweb no-export :noweb-ref DocumentEditor-key-typed-body :noweb-override yes
+  (let ((previous-cursor ::Cursor (copy (current-cursor))))
+    <<DocumentEditor-key-typed-body>>
+    (unless (previous-cursor:equals (current-cursor))
+      (post-rendering-actions:add (lambda () (adjust-view!)))))
+#+END_SRC
+
+where adjusting the view examines the current cursor
+position to see if it stays within the required bounds, and
+if it doesn't, requests to pan the view accordingly.
+
+#+BEGIN_SRC scheme :noweb no-export :noweb-ref DocumentEditor--definition
+  (define top-margin ::real 6 #;(painter:min-line-height))
+
+  (define bottom-margin ::real 6 #;(painter:min-line-height))
+
+  (define transition ::Transition (Transition (this)))
+
+  (define (adjust-view!)::void
+    ;; /s - screen, /p - pane, /d - document (frame of reference)
+    (given ((x/s y/s (painter:caret-position))
+            (y/p (- y/s (the top)))
+            (lower-edge (- (the height)
+                           bottom-margin)))
+      (unless (is top-margin < y/p < lower-edge)
+        (given ((target/p (if (is y/p <= top-margin)
+                              top-margin
+                              lower-edge))
+                (dy ::real (- target/p y/p)))
+          (set! transition:from transform)
+          (set! transition:to (transform:translated-by
+                               0 dy
+                               (max 0 (- (document:width) (the width)))
+                               (max 0 (- (document:height) (the height)))))
+          (set! transition:progress/ms 0)
+          (unless (painter:playing? transition)
+            (painter:play! transition))))))
+#+END_SRC
+
+where a ~Transition~ is an ~Animation~ that takes some
+object which ~HasTransform~ and applies a /blend/ between
+two given ~Transform~-s:
+
+#+BEGIN_SRC scheme :tangle painter/transforms.scm :noweb no-export
+  (define-interface HasTransform ()
+    (set-transform! transform::Transform)::void
+    (current-transform)::Transform)
+
+  (define-object (Transition target ::HasTransform)::Animation
+    (define duration/ms ::int 500)
+    (define from ::Transform #!null)
+    (define to ::Transform #!null)
+    (define progress/ms ::int 0)
+    (define (advance! timestep/ms ::int)::boolean
+      (increase! progress/ms by: timestep/ms)
+      (let ((progress ::float (/ (as float progress/ms)
+                                 (as float duration/ms))))
+        (target:set-transform! (from:blended-with to progress))
+        (is progress < 1.0))))
+
+#+END_SRC
+
+In order for that to work, We require that ~DocumentEditor~
+~HasTransform~:
+
+#+BEGIN_SRC scheme :noweb no-export :noweb-ref DocumentEditor--other-implemented-interfaces
+  ::HasTransform
+#+END_SRC
+
+which means that it implements the required methods:
+
+#+BEGIN_SRC scheme :noweb no-export :noweb-ref DocumentEditor--definition
+  (define (set-transform! transform::Transform)::void
+    (set! (the transform) transform))
+
+  (define (current-transform)::Transform
+    transform)
+
+#+END_SRC
+
+Likewise, the ~Transform~ interface must also include the
+~blended-with~ method:
+
+#+BEGIN_SRC scheme :noweb-ref Transform--interface-definition :noweb no-export
+  (blended-with another ::Transform factor ::<0.0-1.0>)::Transform
+#+END_SRC
+
+and our implementor of this interface must provide it (even
+if assuming that its first argument is also a ~Translation~):
+
+#+BEGIN_SRC scheme :noweb-ref Translation--definition :noweb no-export
+  (define (blended-with another ::Transform factor ::<0.0-1.0>)::Transform
+    (cond
+     ((is factor <= 0.0)
+      (this))
+     ((is factor >= 1.0)
+      another)
+     (else
+      (given* ((another ::Translation))
+        (Translation left: (sine-interpolation left another:left factor)
+                     top: (sine-interpolation top another:top factor))))))
+#+END_SRC
+
+We also need to include the transform in the vertical cursor movement:
+
+#+BEGIN_SRC scheme :noweb-ref vertical-cursor-movement--bindings :noweb no-export :noweb-override yes
+  (x y (transform:outside-in (- x (the left)) (- y (the top))))
+#+END_SRC
 
 
 
