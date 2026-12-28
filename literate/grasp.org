@@ -2982,7 +2982,6 @@ to define the following macro for augmenting a procedure
 with properties:
 
 #+BEGIN_SRC scheme :tangle language/extensions.scm
-
 (define-syntax-rule (with-procedure-properties ((name value) ...)
                        procedure)
   (let ((proc procedure))
@@ -3840,10 +3839,10 @@ is ambiguous.
         (list item)))
 
   (e.g.
-    (listify 1) ===> (1))
+   (listify 1) ===> (1))
 
   (e.g.
-    (listify '(1)) ===> (1))
+   (listify '(1)) ===> (1))
 
   (define (map! f inout . in*)
     (cond
@@ -3873,9 +3872,9 @@ is ambiguous.
                  (if (every (lambda (it ::Iterator)
                               (it:hasNext)) its)
                      (set! (inout i)
-                       (apply f (inout i)
-                              (map (lambda (it ::Iterator)
-                                     (it:next)) its)))
+                           (apply f (inout i)
+                                  (map (lambda (it ::Iterator)
+                                         (it:next)) its)))
                      (return inout)))
             (return inout))))))
      ((null? in*)
@@ -3895,21 +3894,21 @@ is ambiguous.
             inout)))
      ((null? (cddr in*))
       (let loop ((tip1 inout)
-                    (tip2 (car in*))
-                    (tip3 (cadr in*)))
-           (if (and (pair? tip1) (pair? tip2) (pair? tip3))
-               (begin
-                 (set! (car tip1) (f (car tip1) (car tip2) (car tip3)))
-                 (loop (cdr tip1) (cdr tip2) (cdr tip3))
-                 inout))))
+                 (tip2 (car in*))
+                 (tip3 (cadr in*)))
+        (if (and (pair? tip1) (pair? tip2) (pair? tip3))
+            (begin
+              (set! (car tip1) (f (car tip1) (car tip2) (car tip3)))
+              (loop (cdr tip1) (cdr tip2) (cdr tip3))
+              inout))))
      (else
       (let loop ((tip inout)
                  (tips in*))
-           (if (and (pair? tip) (every pair? tips))
-               (begin
-                 (set! (car tip) (apply f (car tip) (map car tips)))
-                 (loop (cdr tip) (map! cdr tips)))
-               inout)))))
+        (if (and (pair? tip) (every pair? tips))
+            (begin
+              (set! (car tip) (apply f (car tip) (map car tips)))
+              (loop (cdr tip) (map! cdr tips)))
+            inout)))))
 
   (define (only. satisfying? elements . moreso)
     (cond ((null? elements)
@@ -3967,18 +3966,18 @@ is ambiguous.
       ('() '())
       (`(,head . ,tail)
        (if (uncool? head)
-         (remove! uncool? tail)
-         (let loop ((elements from))
-           (match elements
-             (`(,first ,next . ,rest)
-              (cond
-               ((uncool? next)
-                (set-cdr! elements rest)
-                (loop elements))
-               (else
-                (loop (cdr elements)))))
-             (_
-              from)))))))
+           (remove! uncool? tail)
+           (let loop ((elements from))
+             (match elements
+               (`(,first ,next . ,rest)
+                (cond
+                 ((uncool? next)
+                  (set-cdr! elements rest)
+                  (loop elements))
+                 (else
+                  (loop (cdr elements)))))
+               (_
+                from)))))))
 
   (e.g. (remove! odd? (list 1 1 2 3 5 6 7 9))
         ===> (2 6))
@@ -3992,8 +3991,8 @@ is ambiguous.
 
   (define (append-map f l . ls)
     (if (null? ls)
-      (concatenate (map f l))
-     (concatenate (apply map f ls))))
+        (concatenate (map f l))
+        (concatenate (apply map f ls))))
 
   (define (current-working-directory)::string
     (let ((working-directory ::java.io.File (java.io.File ".")))
@@ -4048,17 +4047,17 @@ is ambiguous.
 
   (define (take k::integer #;elements-from s::list)::list
     (if (and (pair? s)
-           (is k > 0))
-      (let ((result (cons (car s) '())))
-        (let loop ((input (cdr s))
-                   (tip result)
-                   (k (- k 1)))
-          (if (or (is k <= 0) (null? input))
-              result
-              (begin
-                (set! (cdr tip) (cons (car input) (cdr tip)))
-                (loop (cdr input) (cdr tip) (- k 1))))))
-      '()))
+             (is k > 0))
+        (let ((result (cons (car s) '())))
+          (let loop ((input (cdr s))
+                     (tip result)
+                     (k (- k 1)))
+            (if (or (is k <= 0) (null? input))
+                result
+                (begin
+                  (set! (cdr tip) (cons (car input) (cdr tip)))
+                  (loop (cdr input) (cdr tip) (- k 1))))))
+        '()))
 
   (e.g.
    (take 3 #;elements-from '(1 2 3 4 5))
@@ -4067,9 +4066,9 @@ is ambiguous.
   (define (drop k::integer #;elements-from s::list)::list
     (escape-with return
       (for i::int from: 0 below: k
-         (when (null? s)
-           (return s))
-         (set! s (cdr s)))
+           (when (null? s)
+             (return s))
+           (set! s (cdr s)))
       (return s)))
 
   (e.g.
@@ -4078,15 +4077,32 @@ is ambiguous.
   (e.g.
    (drop 6 '(1 2 3 4)) ===> ())
 
+  (define (split! input::list index::int)
+    (let loop ((input input)
+               (pivot index))
+      (if (is pivot <= 0)
+          '()
+          (if (is pivot = 1)
+              (let ((suffix (cdr input)))
+                (set! (cdr input) '())
+                suffix)
+              (loop (cdr input) (- pivot 1))))))
+
+  (e.g.
+   (let* ((l (list 1 2 3 4 5))
+          (s (split! l 3)))
+     (and (equal? l '(1 2 3))
+          (equal? s '(4 5)))))
+
   (define (prefix? a::Iterable b::Iterable)::boolean
     (let ((ai ::Iterator (a:iterator))
-        (bi ::Iterator (b:iterator)))
+          (bi ::Iterator (b:iterator)))
       (let loop ()
         (or (not (ai:hasNext))
-          (and (bi:hasNext)
-               (equal? (ai:next) (bi:next))
-               (loop))))))
-
+            (and (bi:hasNext)
+                 (equal? (ai:next) (bi:next))
+                 (loop))))))
+  
   (e.g.
    (is '(a b c) prefix? '(a b c d e)))
 
@@ -5053,6 +5069,7 @@ different types of borders.
 
   (define-interface CanRenderBoxes ()
     (draw-box! width ::real height ::real
+               depth ::int
                selected ::SideSelected
                style ::BorderStyle)
     ::void
@@ -5343,7 +5360,6 @@ by its descendant classes.
   (define (with-clip width::real height::real
                      action::(maps () to: ,A))
     ::,A
-    (assert (and (is 0 <= width) (is height >= 0)))
     (with ((clip-left (max clip-left shift-left))
            (clip-top (max clip-top shift-top))
            (clip-right (min clip-right
@@ -5396,6 +5412,7 @@ by its descendant classes.
     border:leftLine)
 
   (define-protected (draw-left! height ::real
+                                depth ::int
                                 border ::BorderCharacters
                                 selected ::SideSelected)
     ::void
@@ -5419,6 +5436,7 @@ by its descendant classes.
     border:rightLine)
 
   (define-protected (draw-right! height ::real
+                                 depth ::int
                                  border ::BorderCharacters
                                  selected ::SideSelected)
     ::void
@@ -5444,6 +5462,7 @@ by its descendant classes.
         (mark-caret! (self atom-font)))))
 
   (define (draw-box! width ::real height ::real
+                     depth ::int
                      selected ::SideSelected
                      style ::BorderStyle)
     ::void
@@ -5458,12 +5477,12 @@ by its descendant classes.
          (lambda ()
            (draw-bottom! width border selected))))
 
-      (draw-left! height border selected)
+      (draw-left! height depth border selected)
 
       (with-translation
        (- width border:width) 0
        (lambda ()
-         (draw-right! height border selected)))))
+         (draw-right! height depth border selected)))))
 
   (define (border-width style ::BorderStyle)::real
     (let ((border ::BorderCharacters
@@ -5717,25 +5736,25 @@ recommend reading it.
 
   (e.g.
    (let ((painter ::Painter (TextPainter)))
-     (painter:draw-box! 32 12 SideSelected:None
+     (painter:draw-box! 32 12 0 SideSelected:None
                         BorderStyle:Parentheses)
      (painter:with-translation 2 1
        (lambda () (painter:draw-text! "define" (painter:atom-font))))
      (painter:with-translation 9 0
        (lambda ()
-         (painter:draw-box! 7 3 SideSelected:None BorderStyle:Parentheses)
+         (painter:draw-box! 7 3 1 SideSelected:None BorderStyle:Parentheses)
          (painter:with-translation 2 1
            (lambda ()
              (painter:draw-text! "! n" (painter:atom-font))))))
      (painter:with-translation 2 3
       (lambda ()
-        (painter:draw-box! 28 9 SideSelected:None BorderStyle:Parentheses)
+        (painter:draw-box! 28 9 1 SideSelected:None BorderStyle:Parentheses)
         (painter:with-translation 2 1
           (lambda ()
             (painter:draw-text! "if" (painter:atom-font))))
         (painter:with-translation 5 0
          (lambda ()
-           (painter:draw-box! 13 3 SideSelected:None BorderStyle:Parentheses)
+           (painter:draw-box! 13 3 2 SideSelected:None BorderStyle:Parentheses)
            (painter:with-translation 2 1
             (lambda ()
               (painter:draw-text! "is n <= 1" (painter:atom-font))))))
@@ -5744,18 +5763,18 @@ recommend reading it.
            (painter:draw-text! "1" (painter:atom-font))))
         (painter:with-translation 3 6
          (lambda ()
-           (painter:draw-box! 23 3 SideSelected:None BorderStyle:Parentheses)
+           (painter:draw-box! 23 3 2 SideSelected:None BorderStyle:Parentheses)
            (painter:with-translation 2 1
             (lambda () (painter:draw-text! "* n" (painter:atom-font))))
            (painter:with-translation 6 0
             (lambda ()
-              (painter:draw-box! 15 3 SideSelected:None BorderStyle:Parentheses)
+              (painter:draw-box! 15 3 3 SideSelected:None BorderStyle:Parentheses)
               (painter:with-translation 2 1
                (lambda ()
                  (painter:draw-text! "!" (painter:atom-font))))
               (painter:with-translation 4 0
                (lambda ()
-                 (painter:draw-box! 9 3 SideSelected:None BorderStyle:Parentheses)
+                 (painter:draw-box! 9 3 4 SideSelected:None BorderStyle:Parentheses)
                  (painter:with-translation 2 1
                   (lambda ()
                     (painter:draw-text! "- n 1"
@@ -6449,6 +6468,7 @@ rendering function for ~Comb~ and its thereabouts.
           (path:pop!)))
       (update-size-from-layout-state! at)
       (painter:draw-box! last-width last-height
+                         (path:size)
                          (if (cursor:active-at? path)
                              (match (cursor:top)
                                (0
@@ -6922,6 +6942,7 @@ have everything that is needed to define the ~Tile~ parts of
                              (+ inner-height
                                 (* 2 border-height))))
       (painter:draw-box! last-width last-height
+                         0
                          SideSelected:None style)))
 
   (define-private (recalculate-size!)::void
@@ -8796,7 +8817,7 @@ definitions in a ~(terminal definitions)~ module.
       (given ((terminal ::StreamBasedTerminal)
               (decoder ::TerminalInputDecoder (terminal:getInputDecoder)))
         (decoder:setTimeoutUnits escape-timeout-units))
-      (shell "stty susp undef < /dev/tty")
+      (shell "stty susp undef -ixon < /dev/tty")
       terminal))
 
   (define (make-terminal-screen
@@ -9035,34 +9056,46 @@ required by the current (fairly minimal) version of the
         (super draw-text! text font))))
 
   (define-protected (draw-left! height ::real
+                                depth ::int
                                 border ::BorderCharacters
                                 selected ::SideSelected)
+    (define shade ::int (min 255 (+ 32 (* depth 8))))
     (match selected
       (,SideSelected:None
-       (super draw-left! height border selected))
+       (with ((fgcolor (if (= depth 0)
+                           TerminalColor:ANSI:WHITE
+                           (TerminalColorRGB shade shade shade)))
+              (bgcolor TerminalColor:ANSI:BLACK))       
+         (super draw-left! height depth border selected)))
       (,SideSelected:Left
        (with ((fgcolor TerminalColor:ANSI:BLACK)
               (bgcolor TerminalColor:ANSI:WHITE_BRIGHT))
-         (super draw-left! height border selected)))
+         (super draw-left! height depth border selected)))
       (,SideSelected:Right
        (with ((fgcolor TerminalColor:ANSI:BLACK_BRIGHT)
               (bgcolor TerminalColor:ANSI:WHITE))
-         (super draw-left! height border selected)))))
+         (super draw-left! height depth border selected)))))
 
   (define-protected (draw-right! height ::real
+                                 depth ::int
                                  border ::BorderCharacters
                                  selected ::SideSelected)
+    (define shade ::int (min 255 (+ 32 (* depth 8))))
     (match selected
       (,SideSelected:None
-       (super draw-right! height border selected))
+       (with ((fgcolor (if (= depth 0)
+                           TerminalColor:ANSI:WHITE
+                           (TerminalColorRGB shade shade shade)))
+              (bgcolor TerminalColor:ANSI:BLACK))
+         (super draw-right! height depth border selected)))
       (,SideSelected:Left
        (with ((fgcolor TerminalColor:ANSI:BLACK_BRIGHT)
               (bgcolor TerminalColor:ANSI:WHITE))
-         (super draw-right! height border selected)))
+         (super draw-right! height depth border selected)))
       (,SideSelected:Right
        (with ((fgcolor TerminalColor:ANSI:BLACK)
               (bgcolor TerminalColor:ANSI:WHITE_BRIGHT))
-         (super draw-right! height border selected)))))
+         (super draw-right! height depth border selected)))))
 
   (define-private comment-level ::int 0)
 
@@ -11218,6 +11251,8 @@ interface:
                                   <<TerminalPainter--constructor-arguments>>)
     ::Painter
     <<TerminalPainter--definition>>
+
+
     (CharPainter)
     <<TerminalPainter--initialization>>)
 
@@ -11610,14 +11645,27 @@ it's going to be called ~grasp-terminal.scm~:
   (import (input application))
   <<grasp-terminal:dependencies>>
 
+  <<grasp-terminal--main-content>>
+
+#+END_SRC
+
+Like before, we will enable the option of running a debug
+server on a designated port
+
+#+BEGIN_SRC scheme :noweb-ref grasp-terminal--main-content :noweb no-export
   (given ((`(,program "-p" ,port) (command-line))
           ((every char-digit? port)))
     (let ((tcp-server (tcp-output-server (string->number port))))
       (set! (current-output-port) tcp-server)
       (set! (current-error-port) tcp-server)))
 
-  (define terminal ::LanternaScreen (make-terminal-screen))
+#+END_SRC
 
+
+and like before, we will initialize the editor with some
+accidental content:
+
+#+BEGIN_SRC scheme :noweb-ref grasp-terminal--main-content :noweb no-export
   (initialize-application!
    (let ((editor ::DocumentEditor (DocumentEditor)))
      (call-with-input-string "
@@ -11638,8 +11686,9 @@ it's going to be called ~grasp-terminal.scm~:
          (read-list from: port into: editor:document)))
      (GRASP editor)))
 
+  (define terminal ::LanternaScreen (make-terminal-screen))
   (run application terminal)
-  (exit)
+  (exit)  
 #+END_SRC
 
 *** Support for pointing devices
@@ -14068,6 +14117,7 @@ practice only the ~DocumentEditor~ matters currently):
     (let ((another ::DocumentEditor (DocumentEditor)))
       (set! another:document document)
       (set! another:cursor (copy cursor))
+      <<DocumentEditor--fields-cloning>>
       another))
 #+END_SRC
 
@@ -14867,7 +14917,224 @@ We also need to include the transform in the vertical cursor movement:
   (x y (transform:outside-in (- x (the left)) (- y (the top))))
 #+END_SRC
 
+and in drag&drop:
 
+#+BEGIN_SRC scheme :noweb-ref DraggingTile :noweb no-export :noweb-override yes
+  (given ((x y (transform:inside-out (+ (the left) (- x x0))
+                                     (+ (the top) (- y y0)))))
+    (Move target document x y undo))
+#+END_SRC
+
+By the way, if you think that these transformations were
+deduced from principles somehow, I need to admit that I
+discovered the need for them by running the editor and
+playing with it. Likewise, I saw that when I make a split of
+a scrolled editor, the scroll information isn't preserved in
+the clone, which is why we need to add another assignment
+to the ~DocumentEditor~'s ~clone~ method:
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--fields-cloning :noweb no-export
+  (set! another:transform transform)
+#+END_SRC
+
+**** Loading and saving (and browsing) files
+
+At this point it seems that we have a potentially quite
+capable editing experience: all our actions are undoable,
+the history of edits is understandable, we can split the
+screen into many panes and scroll documents if they won't
+fit into the entire page... but our editing is limited to
+some in-memory document that consists of a definition of the
+factorial function and other random stuff. We can neither
+open any existing files nor save any of our work. And that's
+a bummer for a document editor.
+
+Fortunately we already have most of the crucial things in
+place -- in particular, we have the ability to parse files
+and serialize documents. The most important thing we need at
+this moment is to hook them up to the user interface.
+
+But in order to do this, we need to keep track of all the
+documents that are open in our system. On one hand, we need
+to add a new field, called ~source~, to the document class,
+that is going to be used to track the source information
+about the document:
+
+#+BEGIN_SRC scheme :noweb-ref Document--definition
+  (define source ::string #!null)
+#+END_SRC
+
+We're also going to create a new module called ~(document
+loading)~ especially for that purpose:
+
+#+BEGIN_SRC scheme :tangle document/loading.scm :mkdirp yes :noweb no-export
+  <<header>>
+  (module-name (document loading))
+  (import (language extensions))
+  (import (document model))
+  (import (document parsing))
+  (import (document editor))
+  (import (input interaction))
+  (import (input splits))
+
+  (define document-pool ::(list-of Document) '())
+
+  (define (load-document path::string)::Document
+    (let* ((file ::java.io.File (java.io.File path))
+           (absolute-path ::string (file:getAbsolutePath))
+           (result ::Document (Document source: absolute-path)))
+      (or (find (lambda (document::Document)
+                  (string=? document:source absolute-path))
+                document-pool)
+          (begin
+            (when (file:exists)
+              (call-with-input-file absolute-path
+                (lambda (port::InputPort)
+                  (read-list from: port into: result))))
+            (set! document-pool `(,result . ,document-pool))
+            result))))
+
+#+END_SRC
+
+
+***** Supporting command line arguments
+
+The least involved way of giving the user the ability to
+open files is to pass the names of the files that are
+supposed to be edited as command line arguments.
+
+So far we only allowed to pass a port number to run a debug
+server to be able to see possible error messages, but not
+have them clutter the screen. But the support for this
+relied on a particular order of arguments, which could be
+done with a simple pattern, because there were no other
+arguments to consider.
+
+Invoking commands using a shell resembles calling a Lisp
+function -- and especially a function with named
+arguments. The main difference is that Lisp typically uses
+colon to designate keywords, whereas for example UNIX
+chooses to prefix named arguments with a double dash (`--`).
+
+We need an interface between these two worlds. This
+interface will be called ~with-command-line-arguments~.  I'm
+not going to explain it in detail, because the definition
+isn't super difficult, and its usage should be sufficiently
+instructive.
+
+#+BEGIN_SRC scheme :tangle utils/shell.scm :noweb no-export
+  (define-syntax-rule (with-command-line-arguments arg-list
+                          ((name help default)
+                           ...
+                           rest)
+                        . actions)
+    (let ((name ::string default)
+          ...)
+      (let process ((args arg-list))
+        (match args
+          (`(,,@(is _ string=? (string-append
+                                "--" (symbol->string 'name)))
+             ,value . ,rest)
+           (set! name value)
+           (process rest))
+          ...
+          (`("--help" . ,_)
+           (report "Available options:")
+           (report "  --"(symbol->string 'name)" "help" ["default"]")
+           ...
+           (exit))
+          (rest . actions)))))
+
+  (define-syntax-rule (report message ...)
+    (synchronized (current-output-port)
+      (display message)
+      ...
+      (display #\newline)
+      (flush-output-port)))
+
+#+END_SRC
+
+Of course, our client needs to import the discussed modules:
+
+#+BEGIN_SRC scheme :noweb-ref grasp-terminal:dependencies :noweb no-export
+  (import (document loading))
+  (import (utils shell))
+#+END_SRC
+
+We are also going to change the interface a little,
+requiring ~--debug-port~ in place of ~-p~ to be able to run
+the debug server. All the remaining arguments will be
+treated as file names to be opened.
+
+#+BEGIN_SRC scheme :noweb-ref grasp-terminal--main-content :noweb no-export :noweb-override yes
+  (match (command-line)
+    (`(,program-name . ,arguments)
+     (with-command-line-arguments arguments
+         ((debug-port "<debug-port-number>" "none")
+          <<grasp-terminal--other-arguments>>
+          input-files)
+       (when (every char-digit? debug-port)
+         (let ((tcp-server (tcp-output-server
+                            (string->number debug-port))))
+           (set! (current-output-port) tcp-server)
+           (set! (current-error-port) tcp-server)))
+       (let* ((terminal ::LanternaScreen (make-terminal-screen
+                                          background:
+                                          (TerminalCharacter
+                                           #\space
+                                           TerminalColor:ANSI:DEFAULT
+                                           TerminalColor:ANSI:BLACK)))
+              (application ::Application (GRASP (open-splits
+                                                 input-files))))
+         (initialize-application! application)
+         (run application terminal)
+         (exit))
+       )))
+
+#+END_SRC
+
+If we are given multiple files as arguments, we will split the
+screen to open each 
+
+#+BEGIN_SRC scheme :tangle document/loading.scm :noweb no-export
+  (define* (open-splits !file-names ::(list-of string) depth ::int := 0)
+    ::Pane
+    (match !file-names
+      ('() (DocumentEditor))
+      (`(,file-name)
+       (DocumentEditor document: (load-document file-name)))
+      (_
+       (let* ((n ::int (length !file-names))
+              (k ::int (quotient n 2))
+              (-file-names (split! !file-names k)))
+         ((if (even? depth) SplitBeside SplitBelow)
+          (open-splits !file-names (+ depth 1))
+          (open-splits -file-names (+ depth 1)))))))
+
+#+END_SRC
+
+Also, before we come up with anything more elaborate, we're
+going to apply the simplest imaginable solution to saving
+files, namely -- by pressing the ~(ctrl s)~ combination:
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
+  (set-key! '(ctrl s)
+    (lambda (code::KeyCode)
+      (given ((document ::Document (current-document))
+              (path ::string document:source))
+        (call-with-output-file path
+          (lambda (port::OutputPort)
+            (document:serialize port 0))))))
+
+#+END_SRC
+
+At this point we already have an editor that is capable of
+both loading and saving files. It still has some limitations
+though: for example, we are not able to switch the document
+that is being displayed in a given editor. We cannot save a
+file under any name other than the one that was used for
+creating it. And we cannot open (or create) any new files
+while the editor is running.
 
 
 #+BEGIN_COMMENT
