@@ -1267,8 +1267,7 @@ macro cannot see the methods of a parent class.
                                ...
                                (slot-set! (this) 'arg arg))
                               spec))
-
-        ((object-definition (object-name . args)
+        ((object-definition (object-name args ...)
                             rest
                             supers
                             (slots ...)
@@ -1276,10 +1275,12 @@ macro cannot see the methods of a parent class.
                             (initializers ...)
                             spec)
          (identifier? #'rest)
-         #'(object-definition (object-name . args)
+         #'(object-definition (object-name
+                               args ...
+                               #!rest rest ::(array-of Object))
                               ()
                               supers
-                              (slots ... (rest::list))
+                              (slots ... (rest ::(array-of Object)))
                               methods
                               (initializers
                                ...
@@ -2192,17 +2193,17 @@ choose in our pattern matcher?
 One idea would be to introduce a parameter (like we did for
 the ~e.g.~ macro). But we will go with another one, namely:
 we'll introduce an interface called ~Matchable~ and a new
-predicate called ~match/equal?~:
+predicate called ~matching?~:
 
 #+BEGIN_SRC scheme :tangle language/extensions.scm
 (define-interface Matchable ()
-  (matches? x)::boolean)
+  (matches? pattern)::boolean)
 
-(define (match/equal? a b)
-  (or (equal? a b)
-      (and (Matchable? a)
-           (let ((a ::Matchable a))
-             (a:matches? b)))))
+(define (matching? item pattern)
+  (or (equal? item pattern)
+      (and (Matchable? item)
+           (let ((item ::Matchable item))
+             (item:matches? pattern)))))
 
 #+END_SRC
 
@@ -2258,6 +2259,59 @@ which is going to invoke a helper form, called
                      (match/evaluated value . clauses)))
       ))
 
+  (define-interface Decomposable ()
+    (compound?)::boolean
+    (head)::Object
+    (tail)::(either pair List Decomposable))
+
+  (define (decomposable? x)::boolean
+    (or (pair? x)
+        (and (List? x)
+             (let ((x ::List x))
+               (not (x:isEmpty))))
+        (and (Decomposable? x)
+             (let ((x ::Decomposable x))
+               (x:compound?)))))
+
+  (define (head x ::(either pair List Decomposable))
+    (cond
+     ((pair? x)
+      (car x))
+     ((List? x)
+      (let ((x ::List x))
+        (x:get 0)))
+     ((Decomposable? x)
+      (let ((x ::Decomposable x))
+        (x:head)))
+     (else
+      (error "Unable to obtain the head of "x))))
+
+  (define (tail x)
+    (cond
+     ((pair? x)
+      (cdr x))
+     ((List? x)
+      (let ((x ::List x))
+        (x:subList 1 (x:size))))
+     ((Decomposable? x)
+      (let ((x ::Decomposable x))
+        (x:tail)))
+     (else
+      (error "Unable to obtain the tail of "x))))
+
+  (define (vacuous? x)::boolean
+    (or (and (is x gnu.lists.LList?)
+             (isnt x gnu.lists.Pair?))
+        (and (Collection? x)
+             (let ((x ::Collection x))
+               (x:isEmpty)))
+        (and (Decomposable? x)
+             (let ((x ::Decomposable x))
+               (not (x:compound?))))
+        (and (procedure? x)
+             (let ((table (procedure-property x 'table)))
+               (and table (vacuous? table))))))
+
   (define-syntax match-clause
     (lambda (stx)
       (syntax-case stx (quasiquote
@@ -2310,8 +2364,8 @@ which is going to invoke a helper form, called
          #'(match-clause rest
                          (conditions
                           ...
-                          (instance? root type)
-                          (match/equal? value root))
+                          (is root instance? type)
+                          (is root matching? value))
                          bindings
                          actions ... alternative))
 
@@ -2320,7 +2374,7 @@ which is going to invoke a helper form, called
                        bindings
                        actions ... alternative)
          #'(match-clause rest
-                         (conditions ... (match/equal? value root))
+                         (conditions ... (is root matching? value))
                          bindings
                          actions ... alternative))
 
@@ -2376,7 +2430,7 @@ which is going to invoke a helper form, called
                        bindings
                        actions ... alternative)
          #'(match-clause rest
-                         (and conditions ... (match/equal? root 'datum))
+                         (and conditions ... (is root matching? 'datum))
                          bindings
                          actions ... alternative))
 
@@ -2385,8 +2439,8 @@ which is going to invoke a helper form, called
                        bindings
                        actions ... alternative)
          #'(match-clause rest
-                         (and conditions ... (match/equal? root
-                                                           object:key))
+                         (and conditions ... (is root matching?
+                                                 object:key))
                          bindings
                          actions ... alternative))
 
@@ -2394,9 +2448,9 @@ which is going to invoke a helper form, called
                        (and conditions ...)
                        bindings
                        actions ... alternative)
-         #'(match-clause ((`left::type (car root))
-                          (`right (cdr root)) . rest)
-                         (and conditions ... (pair? root))
+         #'(match-clause ((`left::type (head root))
+                          (`right (tail root)) . rest)
+                         (and conditions ... (decomposable? root))
                          bindings
                          actions ... alternative))
 
@@ -2404,8 +2458,8 @@ which is going to invoke a helper form, called
                        (and conditions ...)
                        bindings
                        actions ... alternative)
-         #'(match-clause ((`left (car root)) (`right (cdr root)) . rest)
-                         (and conditions ... (pair? root))
+         #'(match-clause ((`left (head root)) (`right (tail root)) . rest)
+                         (and conditions ... (decomposable? root))
                          bindings
                          actions ... alternative))
 
@@ -2477,7 +2531,7 @@ which is going to invoke a helper form, called
                        bindings
                        actions ...)
          #'(match-clause rest
-                         (and conditions ... (match/equal? literal root))
+                         (and conditions ... (is root matching? literal))
                          bindings
                          actions ...))
         )))
@@ -2487,7 +2541,7 @@ which is going to invoke a helper form, called
 As we can see, the final rule of the ~match-clause~ macro
 invokes the ~check/unique~ macro, which checks whether all
 objects that are bound to the same identifier in the macro's
-pattern are ~match/equal?~ (the complexity of the test is
+pattern are ~matching?~ (the complexity of the test is
 quadratic, but since human-readable patterns are usually
 very small, this isn't a problem in practice):
 
@@ -2527,7 +2581,7 @@ in patterns and remove them from bindings"
                      bindings/final
                      actions ... alternative)
        (bound-identifier=? #'variable #'variable+)
-       #'(check/unique (and conditions ... (match/equal? path path+))
+       #'(check/unique (and conditions ... (matching? path path+))
                        bindings
                        (variable+ type+ ... path+)
                        bindings/checked
@@ -3247,8 +3301,8 @@ did in case of ~mapping~.
                                        key-type value-type))))
          (define (create table::WeakHashMap)
            (let ((getter ::procedure
-                         (lambda (object::key-type)::value-type
-                           (if (table:contains-key object)
+                         (lambda (key::key-type)::value-type
+                           (if (table:contains-key key)
                                (table:get key)
                                default))))
              (set! (setter getter)
@@ -4156,15 +4210,6 @@ lists as sets.
           (set:contains element))
         (any (is _ equal? element) collection)))
 
-  (define (empty? x)::boolean
-    (or (and (is x gnu.lists.LList?)
-             (isnt x gnu.lists.Pair?))
-        (given ((x ::Collection))
-          (x:isEmpty))
-        (given (((procedure? x))
-                (table ::Collection (procedure-property x 'table)))
-          (empty? table))))
-
   (define (union set . sets)
     (define (list-union a b)
       (fold-left (lambda (set element)
@@ -4667,7 +4712,8 @@ day in the future.
     (define-private backwards? ::boolean #false)
 
     (define (add element::Object)::void
-      (collection:add index element))
+      (collection:add index element)
+      (increase! index))
 
     (define (hasNext)::boolean
       (is index < (collection:size))) 
@@ -4677,7 +4723,7 @@ day in the future.
 
     (define (next)::Object
       (let ((result (collection:get index)))
-        (set! index (+ index 1))
+        (increase! index)
         (set! backwards? #false)
         result))
 
@@ -4685,7 +4731,7 @@ day in the future.
       index)
 
     (define (previous)::Object
-      (set! index (- index 1))
+      (decrease! index)
       (set! backwards? #true)
       (collection:get index))
 
@@ -4693,9 +4739,9 @@ day in the future.
       (- index 1))
 
     (define (remove)::void
-      (if backwards?
-          (collection:remove index)
-          (collection:remove (- index 1))))
+      (unless backwards?
+        (decrease! index))
+      (collection:remove index))
 
     (define (set element ::Object)::void
       (if backwards?
@@ -4755,6 +4801,9 @@ day in the future.
 
     (define (clear!)::void
       (clear))
+
+    (define (removeRange fromIndex::int toIndex::int)::void
+      (super removeRange fromIndex toIndex))
 
     (ArrayList))
 
@@ -5053,6 +5102,7 @@ different types of borders.
      Quasisyntax
      Unsyntax
      UnsyntaxSplicing
+     Extension
      Curly
      Text
      BlockComment
@@ -5237,12 +5287,12 @@ by its descendant classes.
       "┋ "           " ┋"
       "┗ "    ""     " ┛")
      (BorderCharacters
-      "╓ "       ""       " ╖"
+      "╓╴"       ""       "╶╖"
       "║ "                " ║"
       "║ " #|Quasiquote|# " ║"
       "║ "                " ║"
       "║ "                " ║"
-      "╙ "       ""       " ╜")
+      "╙╴"       ""       "╶╜")
      (BorderCharacters
       "╷ "     ""      " ╷"
       "│ "             " │"
@@ -5293,6 +5343,13 @@ by its descendant classes.
       " ┊ "                      " ┊ "
       " ┴╴"          ""          "╶┴ ")
      (BorderCharacters
+      "▛▘"      ""       "▝▜"
+      "▌ "               " ▐"
+      "▌ " #|Extension|# " ▐"
+      "▌ "               " ▐"
+      "▌ "               " ▐"
+      "▙▖"      ""       "▗▟")
+     (BorderCharacters
       "⎧ "     ""    " ⎫"
       "⎪ "           " ⎪"
       "⎨ " #|Curly|# " ⎬"
@@ -5307,12 +5364,12 @@ by its descendant classes.
       "┊"          "┊"
       "•"   "┈"    "❞")     
      (BorderCharacters
-      "╔"        "═"       "╗"
-      "║"                  "║"
-      "║" #|BlockComment|# "║"
-      "║"                  "║"
-      "║"                  "║"
-      "╚"        "═"       "╝")
+      "╔═"       "═"        "═╗"
+      "║ "                  " ║"
+      "║ " #|BlockComment|# " ║"
+      "║ "                  " ║"
+      "║ "                  " ║"
+      "╚═"       "═"        "═╝")
      (BorderCharacters
       "⸾"       ""        " "
       "⸾"                 " "
@@ -5870,11 +5927,29 @@ want external users to be able to omit the editing mechanism
 that track history, which are going to be elaborated later.
 
 #+BEGIN_SRC scheme :noweb-ref Comb--collection-operations :noweb no-export
-  (define-internal tiles ::(sequence-of Tile)
+  (define-internal tiles ::(ListOf Tile)
     (ArrayList))
 
-  (define-internal spaces ::(sequence-of Space)
+  (define-internal spaces ::(ListOf Space)
     (ArrayList ||: (Space:empty)))
+
+  (define (content)::(ListOf Tile)
+    (java.util.Collections:unmodifiableList tiles))
+
+  (define (compound?)::boolean
+    (not (tiles:isEmpty)))
+
+  (define (head)::Object
+    (tiles 0))
+
+  (define (tail)::(either pair List Decomposable)
+    (slice 2 (size)))
+
+  (define (matches? pattern)::boolean
+    (or (and (Element? pattern)
+             (self congruent-with? pattern))
+        (and (vacuous? pattern)
+             (tiles:isEmpty))))
 
   ;; in order to get the size of the collection, we sum
   ;; the sizes of both arrays
@@ -6046,6 +6121,7 @@ that track history, which are going to be elaborated later.
   ;;   |   |
   ;;   _B_C_
 
+
   (define-internal (slice fromIndex ::int toIndex ::int)::Comb
     (let* ((fromIndex ::int (max 0 (if (odd? fromIndex)
                                        (- fromIndex 1)
@@ -6060,7 +6136,7 @@ that track history, which are going to be elaborated later.
       (set! view:tiles (tiles:subList lo hi))
       (set! view:spaces (spaces:subList lo (+ hi 1)))
       view))
-  
+
 #+END_SRC
 
 
@@ -6152,7 +6228,8 @@ that is easiest to get wrong.
     (define (toString)::String
       content))
 
-  (define-object (Comb)::Tile::Iterable
+  (define-object (Comb)
+    ::Tile ::Iterable ::Decomposable ::Matchable
 
     <<Comb--collection-operations>>
 
@@ -6700,7 +6777,8 @@ implementation of ~Atom~ for the purpose of a test):
     <<Space--rendering>>
     )
 
-  (define-object (Comb)::Tile::Iterable
+  (define-object (Comb)
+    ::Tile ::Iterable ::Decomposable ::Matchable
     <<Comb--collection-operations>>
     <<Comb--rendering>>
     )
@@ -7101,11 +7179,11 @@ We expect to get the following result:
                ⸾here's a line comment 
 this-is-an-atom⸾                      
                ⸾                      
-❝┈┈┈┈┈┈┈┈┈┈┈┈┈┈•╔══════════╗          
-┊this          ┊║while here║          
-┊is            ┊║is a block║          
-┊text          ┊║comment   ║          
-┊(and it stands┊╚══════════╝          
+❝┈┈┈┈┈┈┈┈┈┈┈┈┈┈•╔════════════╗        
+┊this          ┊║ while here ║        
+┊is            ┊║ is a block ║        
+┊text          ┊║ comment    ║        
+┊(and it stands┊╚════════════╝        
 ┊for a string  ┊                      
 ┊in Scheme)    ┊                      
 •┈┈┈┈┈┈┈┈┈┈┈┈┈┈❞                      
@@ -7333,7 +7411,8 @@ We can now test the simplified parser on sample data:
     <<Space--rendering>>
     )
 
-  (define-object (Comb)::Tile::Iterable
+  (define-object (Comb)
+    ::Tile ::Iterable ::Decomposable ::Matchable
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
     <<Comb--rendering>>)
@@ -7502,87 +7581,76 @@ it supports more objects):
 
 #+BEGIN_SRC scheme :noweb-ref advanced-parser :noweb no-export
   (define* (read-list from: port ::InputPort := (current-input-port)
-                      at: path ::Stack := (ArrayStack)
                       upto: max-elements ::real := +inf.0
                       into: result ::Comb := (Comb))
     ::Comb
     (let ((indentation ::int (port:getColumnNumber))
           (running? ::boolean #true))
-      (path:with
-       0
-       (lambda ()
-         (while running?
-           (path:set-top! (result:size))
-           (if (or (is (result:tiles:size) >= max-elements)
-                   (eof-object? (peek-char port)))
-               (set! running? #false)
-               (match (read-char port)
-                 (,@eof-object? (set! running? #false))
-                 (#\( (result:add (read-list from: port at: path)))
-                 (#\space (let ((last-space ::Space
-                                            (last result:spaces)))
-                            (last-space:widen! 1)))
-                 (#\newline (let ((last-space ::Space
-                                              (last result:spaces)))
-                              (last-space:add
-                               (- indentation))))
-                 (#\) (set! running? #false))
-                 (#\[ (result:add (enchanted (read-list
-                                              from: port
-                                              at: path)
-                                             path)))
-                 (#\] (set! running? #false))
-                 (#\" #|"|# (result:add (read-text
-                                         from: port)))
-                 (#\# (result:add (read-hash port path)))
-                 (#\'
+      (while running?
+        (if (or (is (result:tiles:size) >= max-elements)
+                (eof-object? (peek-char port)))
+            (set! running? #false)
+            (match (read-char port)
+              (,@eof-object? (set! running? #false))
+              (#\( (result:add (read-list from: port)))
+              (#\space (let ((last-space ::Space
+                                         (last result:spaces)))
+                         (last-space:widen! 1)))
+              (#\newline (let ((last-space ::Space
+                                           (last result:spaces)))
+                           (last-space:add
+                            (- indentation))))
+              (#\) (set! running? #false))
+              (#\[ (result:add (enchanted (read-list from: port)
+                                result)))
+              (#\] (set! running? #false))
+              (#\" #|"|# (result:add (read-text
+                                      from: port)))
+              (#\# (result:add (read-hash port)))
+              (#\'
+               (result:add
+                (let ((c (read-char port)))
+                  (if (eqv? c #\() ;)
+                      (read-list from: port
+                                 into: (Comb style: BorderStyle:Quote))
+                      (read-atom into: (Atom #\' c)
+                                 from: port)))))
+              (#\`
+               (result:add
+                (let ((c (read-char port)))
+                  (if (eqv? c #\() ;)
+                      (read-list from: port
+                                 into: (Comb style: BorderStyle:Quasiquote))
+                      (read-atom into: (Atom #\` c)
+                                 from: port)))))
+              (#\,
+               (match (peek-char port)
+                 (#\@
+                  (read-char port)
                   (result:add
                    (let ((c (read-char port)))
                      (if (eqv? c #\() ;)
                          (read-list from: port
-                                    at: path
-                                    into: (Comb style: BorderStyle:Quote))
-                         (read-atom into: (Atom #\' c)
+                                    into:
+                                    (Comb style: BorderStyle:UnquoteSplicing))
+                         (read-atom into: (Atom #\, #\@ c)
                                     from: port)))))
-                 (#\`
+                 (_
                   (result:add
                    (let ((c (read-char port)))
                      (if (eqv? c #\() ;)
                          (read-list from: port
-                                    at: path
-                                    into: (Comb style: BorderStyle:Quasiquote))
-                         (read-atom into: (Atom #\` c)
-                                    from: port)))))
-                 (#\,
-                  (match (peek-char port)
-                    (#\@
-                     (read-char port)
-                     (result:add
-                      (let ((c (read-char port)))
-                        (if (eqv? c #\() ;)
-                            (read-list from: port
-                                       at: path
-                                       into:
-                                       (Comb style: BorderStyle:UnquoteSplicing))
-                            (read-atom into: (Atom #\, #\@ c)
-                                       from: port)))))
-                    (_
-                     (result:add
-                      (let ((c (read-char port)))
-                        (if (eqv? c #\() ;)
-                            (read-list from: port
-                                       at: path
-                                       into: (Comb style: BorderStyle:Unquote))
-                            (read-atom into: (Atom #\, c)
-                                       from: port)))))))
-                 (#\;
-                  (result:add (read-line-comment from: port))
-                  (let ((next-space ::Space (last result:spaces)))
-                    (set! (last next-space:fragments)
-                          (- indentation))))
-                 (c   (result:add (read-atom into: (Atom c)
-                                             from: port))))))
-         result))))
+                                    into: (Comb style: BorderStyle:Unquote))
+                         (read-atom into: (Atom #\, c)
+                                    from: port)))))))
+              (#\;
+               (result:add (read-line-comment from: port))
+               (let ((next-space ::Space (last result:spaces)))
+                 (set! (last next-space:fragments)
+                       (- indentation))))
+              (c   (result:add (read-atom into: (Atom c)
+                                          from: port))))))
+      result))
 
 #+END_SRC
 
@@ -7593,26 +7661,23 @@ procedures that we haven't defined, namely ~read-text~,
 to make the above code shorter, and it looks like this:
 
 #+BEGIN_SRC scheme :noweb-ref advanced-parser :noweb no-export
-  (define (read-hash port ::InputPort path ::Stack)
+  (define (read-hash port ::InputPort)
     ::Tile
     (match (read-char port)
       (#\; (let ((next ::Comb
                        (read-list from: port
-                                  at: path
                                   upto: 1)))
              (ExpressionComment (next:tiles 0))))
       (#\| (read-block-comment from: port))
       (#\' (let ((c (read-char port)))
              (if (eqv? c #\() ;)
                  (read-list from: port
-                            at: path
                             into: (Comb style: BorderStyle:Syntax))
                  (read-atom into: (Atom #\# #\' c)
                             from: port))))
       (#\` (let ((c (read-char port)))
              (if (eqv? c #\() ;)
                  (read-list from: port
-                            at: path
                             into: (Comb style: BorderStyle:Quasisyntax))
                  (read-atom into: (Atom #\# #\` c)
                             from: port))))
@@ -7623,7 +7688,6 @@ to make the above code shorter, and it looks like this:
           (let ((c (read-char port)))
              (if (eqv? c #\() ;)
                  (read-list from: port
-                            at: path
                             into: (Comb style: BorderStyle:UnsyntaxSplicing))
                  (read-atom into: (Atom #\# #\, #\@ c)
                             from: port))))
@@ -7631,13 +7695,11 @@ to make the above code shorter, and it looks like this:
           (let ((c (read-char port)))
              (if (eqv? c #\() ;)
                  (read-list from: port
-                            at: path
                             into: (Comb style: BorderStyle:Unsyntax))
                  (read-atom into: (Atom #\# #\, c)
                             from: port))))))
       (#\( ;)
        (read-list from: port
-                  at: path
                   into: (Comb style: BorderStyle:List)))
       (#\\
        (let ((c (peek-char port)))
@@ -7826,7 +7888,8 @@ class that will be elaborated in the future.
     <<Space--rendering>>
     )
 
-  (define-object (Comb)::Tile::Iterable
+  (define-object (Comb)
+    ::Tile ::Iterable ::Decomposable ::Matchable
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
     <<Comb--rendering>>)
@@ -7844,7 +7907,7 @@ class that will be elaborated in the future.
 
   <<advanced-parser>>
 
-  (define (enchanted item ::Tile path ::Stack)::Tile
+  (define (enchanted item ::Comb parent ::Comb)::Tile
     item)
 
   (define-object (Document)
@@ -7858,7 +7921,7 @@ class that will be elaborated in the future.
    (let ((document ::Comb (call-with-input-string "\
   (define (! n) ; int -> int
   (if (is n <= 1)
-     1 #| base case |#
+     1 #|base case|#
   (* n (! (- n 1)))))
   (e.g. (! 5) ===> 120)
   " read-document)))
@@ -7887,7 +7950,7 @@ class that will be elaborated in the future.
    (let ((document ::Comb (call-with-input-string "\
   (define (! n)
     (if (<= n 1)
-        1  #| base case |#
+        1  #|base case|#
       (* n (! (- n 1)))))
   (e.g. (! 5) ===> 120)
   " read-document)))
@@ -7977,6 +8040,7 @@ its children and adjust the column value accordingly.
      "#`(" ")" #|Quasisyntax|#
      "#,(" ")" #|Unsyntax|#
      "#,@(" ")"#|UnsyntaxSplicing|#
+     "[" "]"   #|Extension|#
      "{" "}"   #|Curly|#
      "\"" "\"" #|Text|#
      "#|" "|#" #|BlockComment|#
@@ -8139,7 +8203,8 @@ We can now test whether the algorithm works correctly:
 
   <<BorderStyle--definition>>
 
-  (define-object (Comb)::Tile::Iterable
+  (define-object (Comb)
+    ::Tile ::Iterable ::Decomposable ::Matchable
     <<Comb--style>>
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>    
@@ -8158,7 +8223,7 @@ We can now test whether the algorithm works correctly:
 
   <<advanced-parser>>
 
-  (define (enchanted item ::Tile path ::Stack)::Tile
+  (define (enchanted item ::Comb parent ::Comb)::Tile
     item)
 
   (define-object (Document)
@@ -8443,6 +8508,29 @@ become invalid. Having an invalid cursor should not cause
 further navigation and editing actions to fail. Our
 operations should be naturally able to recover from any
 invalid state (relative to a given document).
+
+#+BEGIN_SRC scheme :noweb-ref Cursor--operations :noweb no-export
+  (define-internal (recover-in! root ::Element)::void
+    (escape-with return
+      (let ((n ::int (size))
+            (child ::Element #!null))
+        (for i::int from: 0 below: n
+             (let ((index ::int (indices i)))
+               (unless (is 0 <= index <= (root:last-index))
+                 (indices:removeRange i n)
+                 (while (isnt child eq? root)
+                   (indices:push! (root:last-index))
+                   (set! child root)
+                   (set! root (root:element-at (root:last-index))))
+                 (return))
+               (set! child root)
+               (set! root (root:element-at index))))
+        (while (isnt child eq? root)
+          (indices:push! 0)
+          (set! child root)
+          (set! root (root:element-at 0))))))
+
+#+END_SRC
 
 Often advancing an index is as simple as increasing its top
 index -- but the problem appears when we go beyond the index
@@ -9059,7 +9147,7 @@ required by the current (fairly minimal) version of the
                                 depth ::int
                                 border ::BorderCharacters
                                 selected ::SideSelected)
-    (define shade ::int (min 255 (+ 32 (* depth 8))))
+    (define shade ::int (min (+ 31 (* depth 16)) 255))
     (match selected
       (,SideSelected:None
        (with ((fgcolor (if (= depth 0)
@@ -9080,7 +9168,7 @@ required by the current (fairly minimal) version of the
                                  depth ::int
                                  border ::BorderCharacters
                                  selected ::SideSelected)
-    (define shade ::int (min 255 (+ 32 (* depth 8))))
+    (define shade ::int (min (+ 31 (* depth 16)) 255))
     (match selected
       (,SideSelected:None
        (with ((fgcolor (if (= depth 0)
@@ -9302,7 +9390,8 @@ keys (for moving the cursor left and right), and to the
     <<Space--serialize>>
     )
 
-  (define-object (Comb)::Tile::Iterable
+  (define-object (Comb)
+    ::Tile ::Iterable ::Decomposable ::Matchable
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
     <<Comb--rendering>>
@@ -9321,7 +9410,7 @@ keys (for moving the cursor left and right), and to the
 
   <<advanced-parser>>
 
-  (define (enchanted item ::Tile path ::Stack)::Tile
+  (define (enchanted item ::Comb parent ::Comb)::Tile
     item)
 
   (define-object (Document)
@@ -9518,7 +9607,8 @@ These operations can be tested non-interactively:
 
   <<BorderStyle--definition>>
 
-  (define-object (Comb)::Tile::Iterable
+  (define-object (Comb)
+    ::Tile ::Iterable ::Decomposable ::Matchable
 
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
@@ -9639,7 +9729,7 @@ of two or more operations together:
                   operations)))
 
     (Edit)
-    (assert (isnt operations empty?)))
+    (assert (isnt operations vacuous?)))
 
   (define (Edits . operations)::Edit
     (assert (isnt operations null?))
@@ -9815,12 +9905,12 @@ but it comes with a bunch of them predefined:
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--keyboard-editing :noweb no-export
   (define-static key-bindings
     (mapping (key-code::KeyCode)
-      (lambda (code::KeyCode)
+      (lambda ()
         ::(maybe Edit)
         <<DocumentEditor--default-key-press-handler>>)))
 
   (define-static (set-key! name::KeyName
-                           handler::(maps (KeyCode)
+                           handler::(maps ()
                                           to: (maybe Edit)))
     (let ((code ::KeyCode (keychord-code name)))
       (set! (key-bindings code) handler)))
@@ -9848,9 +9938,9 @@ The ~key-bindings~ table is referenced in ~Document~'s
         (magic::Enchanted
          (magic:key-typed! key-code))
         (_
-         (given ((handler ::(maps (KeyCode) to: (maybe Edit))
+         (given ((handler ::(maps () to: (maybe Edit))
                           (key-bindings key-code)))
-           (handler key-code))))))
+           (handler))))))
 
 #+END_SRC
 
@@ -9935,12 +10025,18 @@ We're also going to provide
 
 
 #+BEGIN_SRC scheme :noweb no-export :noweb-ref TextualSubclasses--definitions
-  (define-object (Atom)
+  (define-object (Atom)::Matchable
     (define-protected (font)::FontProxy
       (painter:atom-font))
 
     (define-protected (border-style)::BorderStyle
       BorderStyle:Atom)
+
+    (define (matches? pattern)::boolean
+      (or (and (Element? pattern)
+               (self congruent-with? pattern))
+          (equal? (call-with-input-string (the builder) read)
+                  pattern)))
 
     <<Atom--navigation>>
     <<Atom--editing>>
@@ -9948,9 +10044,15 @@ We're also going to provide
 
     (Textual))
 
-  (define-object (Text)
+  (define-object (Text)::Matchable
 
     <<Text--serialize>>
+
+    (define (matches? pattern)::boolean
+      (or (and (Element? pattern)
+               (self congruent-with? pattern))
+          (given ((pattern ::string))
+            (string=? pattern (the builder)))))
 
     (define-protected (font)::FontProxy
       (painter:text-font))
@@ -10057,7 +10159,8 @@ As to the main part of the stub, it is defined as follows:
     <<Space--serialize>>
     )
 
-  (define-object (Comb)::Tile::Iterable
+  (define-object (Comb)
+    ::Tile ::Iterable ::Decomposable ::Matchable
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
     <<Comb--rendering>>
@@ -10090,7 +10193,7 @@ As to the main part of the stub, it is defined as follows:
 
   (define-parameter (current-document) ::Document)
 
-  (define (enchanted item ::Tile path ::Stack)::Tile
+  (define (enchanted item ::Comb parent ::Comb)::Tile
     item)
 
   (define-object (Document)
@@ -10186,11 +10289,11 @@ the \texttt{escape} button:
 
 #+BEGIN_SRC scheme :noweb-ref exit-key-bindings :noweb no-export
   (set-key! 'escape
-            (lambda (code::KeyCode)
+            (lambda ()
               (set! terminating? #true)))
 
   (set-key! 'f10
-            (lambda (code::KeyCode)
+            (lambda ()
               (set! terminating? #true)))
 #+END_SRC
 
@@ -10199,12 +10302,12 @@ our cursor navigation test:
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! 'left
-            (lambda (code::KeyCode)
+            (lambda ()
               (let ((cursor ::Cursor (current-cursor)))
                 (cursor:retreat!))))
 
   (set-key! 'right
-            (lambda (code::KeyCode)
+            (lambda ()
               (let ((cursor ::Cursor (current-cursor)))
                 (cursor:advance!))))
 
@@ -10264,7 +10367,9 @@ It is invoked as a default of the ~key-bindings~:
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--default-key-press-handler :noweb-override yes
   (given ((input (unicode-input))
           ((char-standard? input))
+          (cursor ::Cursor (current-cursor))
           (document ::Document (current-document)))
+    (cursor:recover-in! document)
     (document:insert-character input))
 
 #+END_SRC
@@ -10873,12 +10978,12 @@ Like in most text editors, it's going to be bound to the
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! 'backspace
-            (lambda (code::KeyCode)
+            (lambda ()
               (let ((document ::Document (current-document)))
                 (document:delete-character))))
 
   (set-key! 'delete
-            (lambda (code::KeyCode)
+            (lambda ()
               (let ((document ::Document (current-document))
                     (cursor ::Cursor (current-cursor)))
                 (cursor:advance!)
@@ -11088,12 +11193,12 @@ functions:
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! '(ctrl z)
-            (lambda (code::KeyCode)
+            (lambda ()
               (given ((document ::Document (current-document)))
                 (document:history:undo!))))
 
   (set-key! '(ctrl y)
-            (lambda (code::KeyCode)
+            (lambda ()
               (given ((document ::Document (current-document)))
                 (document:history:redo!))))
 
@@ -11281,7 +11386,7 @@ to out document model, which consists of the
     )
 
   <<GRASP-ontology>>
-  
+
   <<Edit-interface>>
 
   (define-interface Tile (Element)
@@ -11310,7 +11415,9 @@ to out document model, which consists of the
     )
 
   (define-object (Comb)
-    ::Tile ::Iterable <<Comb--interfaces>>
+    ::Tile ::Iterable ::Decomposable ::Matchable
+    <<Comb--interfaces>>
+    
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
     <<Comb--rendering>>
@@ -11356,7 +11463,7 @@ In order for the parser module to build, we're going to need
 a stub of a module that implements the extension mechanism.
 
 #+BEGIN_SRC scheme :noweb-ref Extensions--implementation :noweb no-export
-  (define (enchanted item ::Tile path ::Stack)::Tile
+  (define (enchanted item ::Comb parent ::Comb)::Tile
     item)
  
 #+END_SRC
@@ -11369,10 +11476,15 @@ type of the ~enchanted~ procedure:
   <<header>>
   (module-name (document extensions))
   (import (language extensions))
-  (import (input interaction))
+  (import (painter interface))  
   (import (document elements))
-
-  (define-interface Enchanted (Interactive Tile))
+  (import (document model))
+  (import (input keyboard))
+  (import (input pointing-devices))
+  (import (input interaction))
+  
+  (define-interface Enchanted (Interactive Tile)
+    <<Enchatned--interface-definition>>)
 
   <<Extensions--implementation>>
 #+END_SRC
@@ -11538,16 +11650,16 @@ to hold a reference to ~DocumentEditor~ (or some other
     <<GRASP--other-implemented-interfaces>>
 
     (define-private key-bindings
-      ::(!maps (KeyCode) to: (maybe (maps (KeyCode) to: boolean)))
+      ::(!maps (KeyCode) to: (maybe (maps () to: boolean)))
       (mapping (key-code::KeyCode)
-        ::(maybe (maps (KeyCode) to: boolean))
+        ::(maybe (maps () to: boolean))
         #!null))
 
     (define-private terminating? ::boolean #false)
 
     (define (running?)::boolean (not terminating?))
 
-    (define (set-key! key-name::KeyName handler::(maps (KeyCode)
+    (define (set-key! key-name::KeyName handler::(maps ()
                                                        to: boolean))
       ::void
       (let ((code ::KeyCode (keychord-code key-name)))
@@ -11578,9 +11690,9 @@ it to the ~content~ (at least for now):
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--key-typed! :noweb no-export
   (define (key-typed! key-code::KeyCode)::boolean
-    (or (given ((action ::(maps (KeyCode) to: boolean)
+    (or (given ((action ::(maps () to: boolean)
                         (key-bindings key-code)))
-          (action key-code))
+          (action))
         (content:key-typed! key-code)))
 #+END_SRC
 
@@ -12040,12 +12152,12 @@ to support it.
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! 'up
-            (lambda (code::KeyCode)
+            (lambda ()
               (given ((editor ::DocumentEditor (current-editor)))
                 (editor:move-cursor-up!))))
 
   (set-key! 'down
-            (lambda (code::KeyCode)
+            (lambda ()
               (given ((editor ::DocumentEditor (current-editor)))
                 (editor:move-cursor-down!))))
 
@@ -13080,9 +13192,9 @@ and event handling -- in the descending index order.
 
 #+BEGIN_SRC scheme :noweb-ref GRASP--key-typed! :noweb-override yes :noweb no-export
   (define (key-typed! key-code::KeyCode)::boolean
-    (or (given ((action ::(maps (KeyCode) to: boolean)
+    (or (given ((action ::(maps () to: boolean)
                         (key-bindings key-code)))
-          (action key-code))
+          (action))
         (escape-with return
           (for layer::Pane in/reverse: overlays
             (when (layer:key-typed! key-code)
@@ -14163,15 +14275,15 @@ resembles a split)
 
 #+BEGIN_SRC scheme :noweb-ref split-key-bindings :noweb no-export
   (set-key! '(ctrl t)
-    (lambda (key-code::KeyCode)
+    (lambda ()
       (self split-with! SplitBeside)))
 
   (set-key! '(alt t)
-    (lambda (key-code::KeyCode)
+    (lambda ()
       (self split-with! SplitBelow)))
 
   (set-key! '(ctrl alt t)
-    (lambda (key-code::KeyCode)
+    (lambda ()
       (self unsplit!)))
 
 #+END_SRC
@@ -14544,7 +14656,7 @@ make use of animation:
 
 #+BEGIN_SRC scheme :noweb-ref split-key-bindings :noweb no-export :noweb-override yes
   (set-key! '(ctrl t)
-    (lambda (key-code::KeyCode)
+    (lambda ()
       (given ((new ::Split (self split-with! SplitBeside))
               (left bar right (new:part-sizes))
               (y ::real (+ new:top (quotient new:height 2))))
@@ -14558,7 +14670,7 @@ make use of animation:
 
   (for combination in: '((ctrl shift t) (alt shift t))
     (set-key! combination
-      (lambda (key-code::KeyCode)
+      (lambda ()
         (given ((new ::Split (self split-with! SplitBelow))
                 (top bar bottom (new:part-sizes))
                 (x ::real (+ new:left (quotient new:width 2))))
@@ -14571,7 +14683,7 @@ make use of animation:
             (Position left: x top: (+ new:top top))))))))
 
   (set-key! '(alt t)
-    (lambda (key-code::KeyCode)
+    (lambda ()
       (given ((parent ::PaneBase (self split-parent))
               (p ::CanHandleSplits parent)
               (target ::Split (p:under-focus))
@@ -14752,12 +14864,12 @@ scrolling:
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! 'page-up
-    (lambda (code::KeyCode)
+    (lambda ()
       (given ((editor ::DocumentEditor (current-editor)))
         (editor:scroll-up!))))
 
   (set-key! 'page-down
-    (lambda (code::KeyCode)
+    (lambda ()
       (given ((editor ::DocumentEditor (current-editor)))
         (editor:scroll-down!))))
 
@@ -15100,7 +15212,8 @@ screen to open each
   (define* (open-splits !file-names ::(list-of string) depth ::int := 0)
     ::Pane
     (match !file-names
-      ('() (DocumentEditor))
+      ('()
+       <<open-splits--no-file-names-given>>)
       (`(,file-name)
        (DocumentEditor document: (load-document file-name)))
       (_
@@ -15113,13 +15226,21 @@ screen to open each
 
 #+END_SRC
 
+For the time being, we can just insert an empty document if
+no name is given (although it would probably be better to
+have some help message):
+
+#+BEGIN_SRC scheme :noweb-ref open-splits--no-file-names-given :noweb no-export
+  (DocumentEditor)
+#+END_SRC
+
 Also, before we come up with anything more elaborate, we're
 going to apply the simplest imaginable solution to saving
 files, namely -- by pressing the ~(ctrl s)~ combination:
 
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--initial-key-bindings :noweb no-export
   (set-key! '(ctrl s)
-    (lambda (code::KeyCode)
+    (lambda ()
       (given ((document ::Document (current-document))
               (path ::string document:source))
         (call-with-output-file path
@@ -15129,12 +15250,218 @@ files, namely -- by pressing the ~(ctrl s)~ combination:
 #+END_SRC
 
 At this point we already have an editor that is capable of
-both loading and saving files. It still has some limitations
-though: for example, we are not able to switch the document
-that is being displayed in a given editor. We cannot save a
-file under any name other than the one that was used for
-creating it. And we cannot open (or create) any new files
-while the editor is running.
+both loading and saving files (*HOORAY!*). It still has some
+limitations though: for example, we are not able to switch
+the document that is being displayed in a given editor. We
+cannot save a file under any name other than the one that
+was used for creating it. And we cannot open (or create) any
+new files while the editor is running.
+
+***** Enter the ~PopUp~
+
+It would be most convenient to have some sort of a menu
+with the accessible actions available to us, in the form
+of a floating window.
+
+We can imagine that code for invoking the menu could look
+roughly like this:
+
+#+BEGIN_SRC scheme :noweb-ref DocumentEditor--menu :noweb no-export
+  (define (menu)::PopUp
+    (define window ::PopUp
+      (pop-up
+       (row-grid
+        (GridButton "New"
+                    (lambda _
+                      (application:remove-overlay! window)
+                      (create-new-document!)))
+        (GridButton "Open..."
+                    (lambda _
+                      (open-document-browser (this))))
+        (GridButton "Save as..."
+                    (lambda _
+                      (save-document-browser (this))))
+        (GridButton "Close"
+                    (lambda _
+                      (close-document!))))))
+    window)
+
+#+END_SRC
+
+
+Of course, we need to specify what things such as ~PopUp~,
+~GridButton~ or ~row-grid~ are.
+
+We will start with the ~row-grid~. As its name suggests, it
+is a name of a procedure, rather than of a class. Its
+invocation will, however, produce an instance of a ~Grid~
+class.
+
+This is a very exciting moment, because ~Grid~ will be the
+first instance of an /extension/ -- which gives us a reason
+to design the extension mechanism.
+
+We already had a placeholder for the implementation of the
+extensions mechanism when we were implementing the parser --
+it was the ~enchanted~ procedure that we decided to put
+inside the ~(document extensions)~ module. At that time the
+~enchanted~ function simply returned its first argument,
+i.e. the expression that was enclosed in the square
+brackets.
+
+This time we're going to do something different: we're going
+to see if the extension of a given name is installed in an
+~extension-registry~. If it is, we will return the result of
+the evaluation of its constructor. But otherwise we won't
+just ignore it. We will remember it, along with its position
+in its parent.
+
+#+BEGIN_SRC scheme :noweb-ref Extensions--implementation :noweb no-export :noweb-override yes
+  (define-mapping (extension-registry extension-name ::String)
+    ::(maps (Comb) to: Tile)
+    #!null)
+
+  (define-attribute (extension-source extension ::Enchanted)::Comb
+    #!null)
+
+  (define-object (PostponedExtension
+                  name ::String
+                  source ::Comb
+                  parent ::Comb))
+
+  (define-private postponed-extensions ::(ListOf PostponedExtension)
+    (ArrayList))
+
+  (define (enchanted item ::Comb parent ::Comb)::Tile
+    (let ((content ::(ListOf Tile) (item:content)))
+      (cond
+       ((given (((is (content:size) #;< > 0))
+                (keyword ::Atom (content 0))
+                (extension-name ::String (keyword:toString))
+                (enchant ::(maps (Comb) to: Tile)
+                         (extension-registry extension-name))
+                (enchanted ::Tile (enchant item)))
+          (set! (extension-source enchanted) item)
+          enchanted))
+       (else
+        (unless (or (content:isEmpty)
+                    (isnt (content 0) Atom?))
+          (let* ((keyword ::Atom (content 0))
+                 (extension-name ::String (keyword:toString)))
+            (postponed-extensions:add
+             (PostponedExtension extension-name item parent))))
+        item))))
+
+#+END_SRC
+
+If, at some future point, someone loads a module that
+provides a given extension, and the position in the parent
+will not change, then the expression inside the parent will
+be replaced by the extension:
+
+#+BEGIN_SRC scheme :noweb-ref Extensions--implementation :noweb no-export
+  (define (register-extension! name ::symbol
+                               construct ::(maps (Comb) to: Tile))
+    ::void
+    (let ((extension-name ::String (name:toString)))
+      (set! (extension-registry extension-name) construct)
+      (let ((it ::ListIterator (postponed-extensions:listIterator)))
+        (while (it:hasNext)
+          (let ((postponed ::PostponedExtension (it:next)))
+            (when (is postponed:name string=? extension-name)
+              (for i::int from: 0 below: (postponed:parent:size)
+                   (given ((target ::Element (postponed:parent:get i))
+                           ((eq? target postponed:source))
+                           (enchanted ::Enchanted (construct postponed:source)))
+                     (postponed:parent:put! i enchanted)
+                     (set! (extension-source enchanted) postponed:source)))
+              (it:remove)))))))
+
+#+END_SRC
+
+Since we also want to be able to convert extensions back to
+the usual representation, we need some method to do that:
+
+#+BEGIN_SRC scheme :noweb-ref Enchanted--interface-definition :noweb no-export
+  (toComb)::Comb
+#+END_SRC
+
+For conveniece we can also provide ~BasicExtension~, an
+abstract class that could be used to implement other
+extensions:
+
+#+BEGIN_SRC scheme :noweb-ref Extensions--implementation :noweb no-export
+  (define-object (BasicExtension)::Enchanted
+
+    (define (render! path::Cursor)::void #!abstract)
+
+    (define (width)::real #!abstract)
+
+    (define (height)::real #!abstract)
+
+    (define (toComb)::Comb
+      (given* ((source ::Comb (extension-source (this))))
+        (when (eq? source:style BorderStyle:Extension)
+          (set! source:style BorderStyle:Parentheses))
+        source))
+
+    (IgnoreInput))
+
+#+END_SRC
+
+Now that we have the mechanism for defining and
+instantiating extensions available, we can try to define one:
+
+#+BEGIN_SRC scheme :tangle document/extensions/grids.scm :mkdirp yes :noweb no-export
+  <<header>>
+  (module-name (document extensions grids))
+  (import (language extensions))
+  (import (document elements))
+  (import (document model))
+  (import (input interactions))
+  (import (document extensions))
+
+  [Grid `((,[Cell "A"] ,[Cell "B"] ,[Cell "C"])
+          (,[Cell "1"] ,[Cell "2"] ,[Cell "3"]))]
+
+  (define-object (Grid rows::(sequence-of sequence))::Enchanted
+    ;; no to tak:
+    ;; wyobrażam sobie, że mamy tutaj dwa "modi":
+    ;; (Grid (list x1 x2 ...) (list y1 y2 ...) ...)
+    ;; czyli stworzenie siatki poprzez ewaluację,
+    ;; oraz
+    ;; [Grid (x1 x2 ...) (y1 y2 ...) ...]
+    ;; czyli stworzenie siatki czysto syntaktycznie.
+    ;; W tym pierwszym przypadku obiekt będzie tworzony
+    ;; przez konstruktor, natomiast w tym drugim przez
+    ;; wywołanie funkcji przekazanej przy rejestracji
+    ;; rozszerzenia, czli (construct [Grid ...])
+    ;; gdzie Grid to Atom, a nie symbol, a [Grid ...]
+    ;; to Comb.
+    ;;
+    ;; Czyli co powinien zrobić konstruktor rozszerzenia?
+    ;;
+    ;; Dodatkowe myśli:
+    ;; - Enchanted powinno mieć metodę toComb
+    ;; - Tile powinien mieć metodę toLisp
+    ;; - może też metoda statyczna Comb:fromLisp
+    ;; 
+
+
+    (BasicExtension)
+    )
+
+  (register-extension!
+   'Grid
+   (lambda (source ::Comb)
+     ::Enchanted
+     (given ((`(Grid ,rows) source)
+
+
+     (Grid
+     ...))
+
+#+END_SRC
 
 
 #+BEGIN_COMMENT
