@@ -2415,6 +2415,15 @@ which is going to invoke a helper form, called
                          ((variable ::type root) . bindings)
                          actions ... alternative))
 
+        ((match-clause ((non-variable ::type root) . rest)
+                       (conditions ...)
+                       bindings
+                       actions ... alternative)
+         #'(match-clause ((non-variable root) . rest)
+                         (conditions ... (instance? root type))
+                         bindings
+                         actions ... alternative))
+
         ((match-clause ((variable root) . rest)
                        condition
                        bindings
@@ -3662,6 +3671,9 @@ a type variable (rather than syntax error):
   (define-syntax-rule (ListOf type)
     List)
 
+  (define-syntax-rule (CollectionOf type)
+    Collection)
+  
   (define-syntax-rule (set-of type)
     (specialize Set type))
 
@@ -4156,7 +4168,7 @@ is ambiguous.
             (and (bi:hasNext)
                  (equal? (ai:next) (bi:next))
                  (loop))))))
-  
+
   (e.g.
    (is '(a b c) prefix? '(a b c d e)))
 
@@ -4583,8 +4595,29 @@ day in the future.
   (define-syntax-rule (maximize! location values ...)
     (set! location (max location values ...)))
 
+  (define (maximal property ::(maps (,A) to: real)
+                   collection ::(CollectionOf ,A))
+    (let ((value -inf.0))
+      (for item::,A in: collection
+        (let ((next (property item)))
+          (when (is next > value)
+            (set! value next))))
+      value))
+
+  (e.g.
+   (maximal length '((1) (2 3 4) (5 6))) ===> 3)
+
   (define-syntax-rule (minimize! location values ...)
     (set! location (min location values ...)))
+
+  (define (minimal property ::(maps (,A) to: real)
+                   collection ::(CollectionOf ,A))
+    (let ((value +inf.0))
+      (for item::,A in: collection
+        (let ((next (property item)))
+          (when (is next < value)
+            (set! value next))))
+      value))
 
   (define-syntax multiply!
     (syntax-rules (by:)
@@ -5382,6 +5415,9 @@ by its descendant classes.
   (define-protected (put! c ::char left ::int top ::int)::void
     #!abstract)
 
+  (define-protected (get left ::int top ::int)::char
+    #!abstract)
+  
   (define-protected shift-left ::int 0)
   (define-protected shift-top ::int 0)
 
@@ -5685,6 +5721,17 @@ buffer to a string.
       (set! height new-height)
       (set! buffer new-buffer)))
 
+  (define-protected (get left ::int top ::int)::char
+    (let* ((x ::int (+ (the shift-left)
+                       (nearby-int (* (the stretch-horizontal) left))))
+           (y ::int (+ (the shift-top)
+                       (nearby-int (* (the stretch-vertical) top))))
+           (n ::int (+ (* width y) x)))
+      (if (and (is 0 <= x < width)
+               (is 0 <= y < height))
+          (buffer n)
+          #\space)))
+
   (define-protected (put! c ::char left ::int top ::int)::void
     (assert (and (is 0 <= left) (is top >= 0)))
     (let ((x ::int (+ (the shift-left)
@@ -5951,6 +5998,18 @@ that track history, which are going to be elaborated later.
         (and (vacuous? pattern)
              (tiles:isEmpty))))
 
+  (define (congruent-with? another::Element)::boolean
+    (or (eq? (this) another)
+        (given ((another ::Comb)
+                ((= (size) (another:size))))
+          (escape-with return
+            (for i::int from: 0 below: (size)
+                 (let ((our ::Element (get i))
+                       (their ::Element (another:get i)))
+                   (unless (our:congruent-with? their)
+                     (return #false))))
+            (return #true)))))
+  
   ;; in order to get the size of the collection, we sum
   ;; the sizes of both arrays
   (define (size)::int
@@ -6163,6 +6222,7 @@ that is easiest to get wrong.
   (this-is-a-test!)
 
   (define-interface Element (Cloneable)
+    (congruent-with? another::Element)::boolean
     #|
     This is a mock implementation
     that is only used for testing
@@ -6181,6 +6241,9 @@ that is easiest to get wrong.
     the collection operations
     of the Comb class
     |#
+    (define (congruent-with? another::Element)::boolean
+      (given ((another ::Atom))
+        (string=? name another:name)))
 
     (define (add c::char)::void
       (set! name (string-append name (string c))))
@@ -6197,6 +6260,10 @@ that is easiest to get wrong.
     the collection operations
     of the Comb class
     |#
+
+    (define (congruent-with? another::Element)::boolean
+      (given ((another ::Space))
+        (string=? content another:content)))
 
     (define-static (empty)::Space
       (Space ""))
@@ -6378,11 +6445,11 @@ given nesting level in the document.
   (define-object (Cursor)::Iterable::Cloneable
     (define-protected indices ::ArrayStack (ArrayStack))
 
-    (define-internal (push! index ::int)::void
+    (define (push! index ::int)::void
       <<Cursor-modified!>>
       (indices:push! index))
 
-    (define-internal (pop!)::int
+    (define (pop!)::int
       <<Cursor-modified!>>
       (as int (indices:pop!)))
 
@@ -6617,7 +6684,7 @@ everything, we can provide a /partial implementation/.
 
   (define (breaks-line?)::boolean
     (is (fragments:size) > 1))
-  
+
   (define (clear!)::void
     (fragments:clear)
     (fragments:add (as int 0)))
@@ -6671,6 +6738,22 @@ everything, we can provide a /partial implementation/.
         (return (- (length fragments) 1)
                 (max 0 (last fragments))))))
 
+  (define-static (ostensibly-equal-fragments? a::int b::int)::boolean
+    (or (= a b)
+        (and (is a <= 0)
+             (is b <= 0))))
+
+  (define (congruent-with? another::Element)::boolean
+    (given ((another ::Space)
+            ((= (fragments:size) (another:fragments:size))))
+      (escape-with return
+        (for i::int from: 0 below: (fragments:size)
+             (unless (ostensibly-equal-fragments?
+                      (fragments i)
+                      (another:fragments i))
+               (return #false)))
+        (return #true))))
+  
 #+END_SRC
 
 ***** Rendering ~Space~
@@ -6757,6 +6840,7 @@ implementation of ~Atom~ for the purpose of a test):
   (define painter ::Painter (TextPainter))
 
   (define-interface Element (Cloneable)
+    (congruent-with? another::Element)::boolean
     #|
     This is a mock implementation
     that is only used for testing
@@ -6794,6 +6878,10 @@ implementation of ~Atom~ for the purpose of a test):
     (define-private builder ::StringBuilder
       (StringBuilder))
 
+    (define (congruent-with? another::Element)::boolean
+      (given ((another ::Atom))
+        (string=? builder another:builder)))
+    
     (define (add value::Object)::void
       (match value
         (c::Char
@@ -6963,6 +7051,11 @@ be used as a base class for our text-like things.
       (builder:deleteCharAt index)
       removed))
 
+  (define (congruent-with? another::Element)::boolean
+    (given ((another ::Textual)
+            ((eq? (getClass) (another:getClass))))
+      (string=? builder another:builder)))
+
   (define-private (replace-at! index ::int c::Object)::Object
     (builder:setCharAt index (as char c)))
 
@@ -7120,6 +7213,7 @@ rendering with our ~TextPainter~.
   (define painter ::Painter (TextPainter))
 
   (define-interface Element (Cloneable)
+    (congruent-with? another::Element)::boolean
     #|
     This is a mock implementation
     that is only used for testing
@@ -7391,6 +7485,7 @@ We can now test the simplified parser on sample data:
   (define painter ::Painter (TextPainter))
 
   (define-interface Element (Cloneable)
+    (congruent-with? another::Element)::boolean
     #|
     This is a mock implementation
     that is only used for testing
@@ -7868,6 +7963,7 @@ class that will be elaborated in the future.
   (define painter ::Painter (TextPainter))
 
   (define-interface Element (Cloneable)
+    (congruent-with? another::Element)::boolean
     #|
     This is a mock implementation
     that is only used for testing
@@ -7902,6 +7998,11 @@ class that will be elaborated in the future.
   <<TextualSubclasses--rendering>>
 
   (define-object (ExpressionComment expression::Tile)::Tile
+    
+    (define (congruent-with? another::Element)::boolean
+      (given ((another ::ExpressionComment))
+        (expression:congruent-with? another:expression)))
+
     <<ExpressionComment--rendering>>
     )
 
@@ -8186,6 +8287,7 @@ We can now test whether the algorithm works correctly:
   (this-is-a-test!)
 
   (define-interface Element (Cloneable)
+    (congruent-with? another::Element)::boolean
     (serialize port ::OutputPort indent ::int)::void
     #|
     This is a mock implementation
@@ -8218,6 +8320,11 @@ We can now test whether the algorithm works correctly:
   <<TextualSubclasses--serialization>>
 
   (define-object (ExpressionComment expression::Tile)::Tile
+    
+    (define (congruent-with? another::Element)::boolean
+      (given ((another ::ExpressionComment))
+        (expression:congruent-with? another:expression)))
+
     <<ExpressionComment--serialization>>
     )
 
@@ -9125,6 +9232,17 @@ required by the current (fairly minimal) version of the
     (self forget-caret!)
     (terminal:clear))
 
+  (define-protected (get left ::int top ::int)::char
+    (let* ((x ::int (+ (the shift-left)
+                       (nearby-int (* (the stretch-horizontal) left))))
+           (y ::int (+ (the shift-top)
+                       (nearby-int (* (the stretch-vertical) top))))
+           (letter ::TerminalCharacter
+                   (terminal:getBackCharacter x y)))
+      (if (eq? letter #!null)
+          #\space
+          (letter:getCharacter))))
+
   (define-protected (put! c ::char left ::int top ::int)::void
     (assert (and (is 0 <= left) (is top >= 0)))
     (let ((x ::int (+ (the shift-left)
@@ -9368,6 +9486,7 @@ keys (for moving the cursor left and right), and to the
   (define painter ::Painter (TextPainter))
 
   (define-interface Element (Cloneable)
+    (congruent-with? another::Element)::boolean
     <<Element--cursor-operations>>
     <<Element--indexing>>
     )
@@ -9405,6 +9524,11 @@ keys (for moving the cursor left and right), and to the
   <<TextualSubclasses--rendering>>
 
   (define-object (ExpressionComment expression::Tile)::Tile
+  
+    (define (congruent-with? another::Element)::boolean
+      (given ((another ::ExpressionComment))
+        (expression:congruent-with? another:expression)))
+
     <<ExpressionComment--rendering>>
     <<ExpressionComment--navigation>>)
 
@@ -9548,6 +9672,7 @@ These operations can be tested non-interactively:
   (this-is-a-test!)
 
   (define-interface Element (Cloneable)
+    (congruent-with? another::Element)::boolean
     #|
     This is a mock implementation
     that is only used for testing
@@ -9562,6 +9687,10 @@ These operations can be tested non-interactively:
     This is a mock implementation
     that is only used for testing
     |#
+
+    (define (congruent-with? another::Element)::boolean
+      (given ((another ::Atom))
+        (string=? name another:name)))
 
     (define (add c::char)::void
       (set! name (string-append name (string c))))
@@ -9580,6 +9709,10 @@ These operations can be tested non-interactively:
     (define-static (empty)::Space
       (Space ""))
 
+    (define (congruent-with? another::Element)::boolean
+      (given ((another ::Space))
+        (string=? content another:content)))
+    
     (define (widen! increment::int)::void
       (set! content (string-append content ;<
                                    (list->string
@@ -9932,15 +10065,16 @@ The ~key-bindings~ table is referenced in ~Document~'s
 #+BEGIN_SRC scheme :noweb-ref DocumentEditor--keyboard-editing :noweb no-export
   (define (key-press-action key-code::KeyCode)
     ::(maybe Edit)
-    (let* ((cursor ::Cursor (current-cursor))
+    (given ((handler ::(maps () to: (maybe Edit))
+                     (key-bindings key-code)))
+      (handler))
+    #;(let* ((cursor ::Cursor (current-cursor))
            (target ::Element (cursor:target)))
       (match target
         (magic::Enchanted
          (magic:key-typed! key-code))
         (_
-         (given ((handler ::(maps () to: (maybe Edit))
-                          (key-bindings key-code)))
-           (handler))))))
+         ))))
 
 #+END_SRC
 
@@ -10181,6 +10315,11 @@ As to the main part of the stub, it is defined as follows:
 
   (define-object (ExpressionComment expression::Tile)
     ::Tile <<ExpressionComment--interfaces>>
+
+    (define (congruent-with? another::Element)::boolean
+      (given ((another ::ExpressionComment))
+        (expression:congruent-with? another:expression)))
+
     <<ExpressionComment--rendering>>
     <<ExpressionComment--navigation>>
     <<ExpressionComment--editing>>
@@ -10466,18 +10605,6 @@ it to be wrapped in ~ExpressionComment~
            (self insert-character c)))
         (target:insert-character c))))
 
-  (define (congruent-with? another::Element)::boolean
-    (or (eq? (this) another)
-        (given ((another ::Comb)
-                ((= (size) (another:size))))
-          (escape-with return
-            (for i::int from: 0 below: (size)
-                 (let ((our ::Element (get i))
-                       (their ::Element (another:get i)))
-                   (unless (our:congruent-with? their)
-                     (return #false))))
-            (return #true)))))
-
 #+END_SRC
 
 #+BEGIN_SRC scheme :noweb-ref Cursor--operations :noweb no-export
@@ -10603,10 +10730,6 @@ and its implementation of ~unwrap~ is rather trivial:
       (set! copied:expression (as Tile (copy expression)))
       copied))
   
-  (define (congruent-with? another::Element)::boolean
-    (given ((another ::ExpressionComment))
-      (expression:congruent-with? another:expression)))
-
 #+END_SRC
 
 
@@ -10658,22 +10781,6 @@ in particular for ~Space~:
              (InsertSlice (Comb (Atom (string c))) (copy cursor)))
             (else
              #!null)))))))
-
-  (define-static (ostensibly-equal-fragments? a::int b::int)::boolean
-    (or (= a b)
-        (and (is a <= 0)
-             (is b <= 0))))
-
-  (define (congruent-with? another::Element)::boolean
-    (given ((another ::Space)
-            ((= (fragments:size) (another:fragments:size))))
-      (escape-with return
-        (for i::int from: 0 below: (fragments:size)
-             (unless (ostensibly-equal-fragments?
-                      (fragments i)
-                      (another:fragments i))
-               (return #false)))
-        (return #true))))
 
 #+END_SRC
 
@@ -11417,7 +11524,7 @@ to out document model, which consists of the
   (define-object (Comb)
     ::Tile ::Iterable ::Decomposable ::Matchable
     <<Comb--interfaces>>
-    
+
     <<Comb--collection-operations>>
     <<Comb--whitespace-support>>
     <<Comb--rendering>>
@@ -11442,6 +11549,11 @@ to out document model, which consists of the
 
   (define-object (ExpressionComment expression::Tile)
     ::Tile <<ExpressionComment--interfaces>>
+
+    (define (congruent-with? another::Element)::boolean
+      (given ((another ::ExpressionComment))
+        (expression:congruent-with? another:expression)))
+
     <<ExpressionComment--rendering>>
     <<ExpressionComment--navigation>>
     <<ExpressionComment--editing>>
@@ -11484,7 +11596,7 @@ type of the ~enchanted~ procedure:
   (import (input interaction))
   
   (define-interface Enchanted (Interactive Tile)
-    <<Enchatned--interface-definition>>)
+    <<Enchanted--interface-definition>>)
 
   <<Extensions--implementation>>
 #+END_SRC
@@ -15297,6 +15409,8 @@ is a name of a procedure, rather than of a class. Its
 invocation will, however, produce an instance of a ~Grid~
 class.
 
+***** The Extension Mechanism
+
 This is a very exciting moment, because ~Grid~ will be the
 first instance of an /extension/ -- which gives us a reason
 to design the extension mechanism.
@@ -15336,6 +15450,7 @@ in its parent.
     (let ((content ::(ListOf Tile) (item:content)))
       (cond
        ((given (((is (content:size) #;< > 0))
+                (painter)
                 (keyword ::Atom (content 0))
                 (extension-name ::String (keyword:toString))
                 (enchant ::(maps (Comb) to: Tile)
@@ -15365,25 +15480,41 @@ be replaced by the extension:
     ::void
     (let ((extension-name ::String (name:toString)))
       (set! (extension-registry extension-name) construct)
-      (let ((it ::ListIterator (postponed-extensions:listIterator)))
-        (while (it:hasNext)
-          (let ((postponed ::PostponedExtension (it:next)))
-            (when (is postponed:name string=? extension-name)
-              (for i::int from: 0 below: (postponed:parent:size)
-                   (given ((target ::Element (postponed:parent:get i))
-                           ((eq? target postponed:source))
-                           (enchanted ::Enchanted (construct postponed:source)))
-                     (postponed:parent:put! i enchanted)
-                     (set! (extension-source enchanted) postponed:source)))
-              (it:remove)))))))
+      (enchant-postponed-extensions!)))
 
+  (define (enchant-postponed-extensions!)::void
+    (let ((it ::ListIterator (postponed-extensions:listIterator)))
+      (while (it:hasNext)
+        (let ((postponed ::PostponedExtension (it:next)))
+          (given ((construct ::(maps (Comb) to: Tile)
+                             (extension-registry postponed:name)))
+            (for i::int from: 0 below: (postponed:parent:size)
+                 (given ((target ::Element (postponed:parent:get i))
+                         ((eq? target postponed:source))
+                         (enchanted ::Enchanted (construct postponed:source)))
+                   (postponed:parent:put! i enchanted)
+                   (set! (extension-source enchanted) postponed:source)))
+            (it:remove))))))
+
+#+END_SRC
+
+Because we can't instantiate extensions before ~painter~ is
+initialized (because they can rely on some of its values),
+we must also invoke ~enchant-postponed-actions!~ after
+
+#+BEGIN_SRC scheme :noweb-ref terminal/runner:dependencies :noweb no-export
+  (import (document extensions))
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref terminal-runner--before-spawning-threads :noweb no-export
+  (enchant-postponed-extensions!)
 #+END_SRC
 
 Since we also want to be able to convert extensions back to
 the usual representation, we need some method to do that:
 
 #+BEGIN_SRC scheme :noweb-ref Enchanted--interface-definition :noweb no-export
-  (toComb)::Comb
+    (toComb)::Comb
 #+END_SRC
 
 For conveniece we can also provide ~BasicExtension~, an
@@ -15400,67 +15531,452 @@ extensions:
     (define (height)::real #!abstract)
 
     (define (toComb)::Comb
-      (given* ((source ::Comb (extension-source (this))))
-        (when (eq? source:style BorderStyle:Extension)
-          (set! source:style BorderStyle:Parentheses))
-        source))
+      (or (extension-source (this))
+          (let ((class ::Class (getClass)))
+            (Comb (Atom (class:getName))))))
+
+    (define (serialize port ::OutputPort indent ::int)::void
+      (given ((origin ::Comb (self toComb)))
+        (with ((origin:style BorderStyle:Extension))
+          (origin:serialize port indent))))
+
+    (define (last-index)::int 0)
+
+    (define (element-at index::int) (this))
+
+    (define (congruent-with? another::Element)::boolean
+      (or (eq? (this) another)
+          (given ((another ::Enchanted)
+                  ((eq? (getClass) (another:getClass)))
+                  (origin ::Comb (self toComb)))
+            (origin:congruent-with? (another:toComb)))))
+
+    (define (insert-character c)::(maybe Edit)
+      #!null)
+
+    (define (delete-character)::(maybe Edit)
+      #!null)
+
+    (define (canonical-at? index ::int)::boolean
+      #true)
+
+    (define (accept another::Tile cursor::Cursor document::Element)
+      ::(maybe Edit)
+      #!null)
 
     (IgnoreInput))
 
 #+END_SRC
 
 Now that we have the mechanism for defining and
-instantiating extensions available, we can try to define one:
+instantiating extensions available, we can try to define
+one. We're going to start with a fairly general extension
+called ~Grid~, that takes a sequence of sequences of tiles
+and displays them in a grid.
 
 #+BEGIN_SRC scheme :tangle document/extensions/grids.scm :mkdirp yes :noweb no-export
   <<header>>
   (module-name (document extensions grids))
   (import (language extensions))
   (import (document elements))
+  (import (painter interface))  
   (import (document model))
-  (import (input interactions))
+  (import (input keyboard))
+  (import (input pointing-devices))
+  (import (input interaction))
   (import (document extensions))
 
-  [Grid `((,[Cell "A"] ,[Cell "B"] ,[Cell "C"])
-          (,[Cell "1"] ,[Cell "2"] ,[Cell "3"]))]
+  (define-object (Grid rows::(sequence-of (sequence-of Tile)))
+    ::Enchanted
 
-  (define-object (Grid rows::(sequence-of sequence))::Enchanted
-    ;; no to tak:
-    ;; wyobrażam sobie, że mamy tutaj dwa "modi":
-    ;; (Grid (list x1 x2 ...) (list y1 y2 ...) ...)
-    ;; czyli stworzenie siatki poprzez ewaluację,
-    ;; oraz
-    ;; [Grid (x1 x2 ...) (y1 y2 ...) ...]
-    ;; czyli stworzenie siatki czysto syntaktycznie.
-    ;; W tym pierwszym przypadku obiekt będzie tworzony
-    ;; przez konstruktor, natomiast w tym drugim przez
-    ;; wywołanie funkcji przekazanej przy rejestracji
-    ;; rozszerzenia, czli (construct [Grid ...])
-    ;; gdzie Grid to Atom, a nie symbol, a [Grid ...]
-    ;; to Comb.
-    ;;
-    ;; Czyli co powinien zrobić konstruktor rozszerzenia?
-    ;;
-    ;; Dodatkowe myśli:
-    ;; - Enchanted powinno mieć metodę toComb
-    ;; - Tile powinien mieć metodę toLisp
-    ;; - może też metoda statyczna Comb:fromLisp
-    ;; 
-
+    <<Grid--definition>>
 
     (BasicExtension)
-    )
+    <<Grid--initialization>>)
 
+  <<Grid--extension-registration>>
+
+#+END_SRC
+
+When it comes to ~<<Grid--definition>>~, we're going to
+store two arrays: the first one, called ~row-heights~, will
+have as many elements as there are rows in the ~Grid~, and
+they will represent the heights of the respective rows. The
+second, called ~column-widths~, will have as many elements
+as there are columns, and they will represent the widths of
+the corresponding column:
+
+#+BEGIN_SRC scheme :noweb-ref Grid--definition :noweb no-export
+  (define-protected row-heights ::(ListOf real)
+    (let ((heights ::(ListOf real) (ArrayList))
+          (number-of-rows ::int (rows:size)))
+      (for i::int from: 0 below: number-of-rows
+           (heights:add (painter:min-line-height)))
+      heights))
+
+  (define-protected column-widths ::(ListOf real)
+    (let ((widths ::(ListOf real) (ArrayList))
+          (number-of-columns ::int (maximal length rows)))
+      (for i::int from: 0 below: number-of-columns
+           (widths:add (painter:space-width)))
+      widths))
+
+#+END_SRC
+
+We will represent the content of the ~Grid~ as an
+~ArrayList~ of other instances of ~ArrayList~ of equal
+lenght. If there are any missing elements in a given row, we
+will add ~#!null~ in their place (although we might revisit
+that decision in some future revision of this book).
+
+#+BEGIN_SRC scheme :noweb-ref Grid--definition :noweb no-export
+  (define-protected data ::(ListOf (ListOf (Maybe Tile)))
+    (let ((data ::(ListOf (ListOf (Maybe Tile))) (ArrayList)))
+      (for source::(ListOf Tile) in: rows
+           (let ((row ::(ListOf Tile) (ArrayList)))
+             (data:add row)
+             (for tile::Tile in: source
+               (row:add tile))
+             (times (- (column-widths:size) (row:size))
+                    (lambda () (row:add #!null)))))
+      data))
+
+#+END_SRC
+
+We need to assign those values upon initialization:
+
+#+BEGIN_SRC scheme :noweb-ref Grid--definition :noweb no-export
+  (define-protected (update-sizes!)::void
+    (java.util.Collections:fill row-heights (painter:min-line-height))
+    (java.util.Collections:fill column-widths (painter:space-width))
+    (for row::int from: 0 below: (row-heights:size)
+         (for column::int from: 0 below: (column-widths:size)
+              (given ((tile ::Tile ((data row) column)))
+                (maximize! (row-heights row)
+                           (tile:height))
+                (maximize! (column-widths column)
+                           (tile:width))))))
+  
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref Grid--initialization :noweb no-export
+  (update-sizes!)
+#+END_SRC
+
+We also need to be able to clone those values:
+
+
+
+Now, as in the case of every other ~Tile~, we need to be
+able to ~render!~ it and obtain its ~width~ and ~height~:
+
+#+BEGIN_SRC scheme :noweb-ref Grid--definition :noweb no-export
+  (define (render! path::Cursor)::void
+    (let* ((b ::real (painter:grid-border))
+           (left ::real 0)
+           (top ::real 0))
+      (painter:draw-horizontal-grid! (width))
+      (painter:draw-vertical-grid! (height))
+      (for r::int from: 0 below: (data:size)
+           (let* ((row ::(ListOf Tile) (data r))
+                  (h ::real (row-heights r))
+                  (h+b ::real (+ h b)))
+             (for c::int from: 0 below: (row:size)
+                  (let* ((element ::Tile (row c))
+                         (ew ::real (element:width))
+                         (eh ::real (element:height)))
+                    (maximize! (column-widths c) ew)
+                    (when (is eh > h)
+                      (set! (row-heights r) eh)
+                      (set! h eh)
+                      (set! h+b (+ h b)))
+                    (painter:with-translation left top
+                      (lambda ()
+                        (let* ((w ::real (column-widths c))
+                               (w+b ::real (+ b w)))
+                          (path:push! (+ (* r (row:size)) c 1))
+                          (painter:with-translation b b
+                            (lambda () (element:render! path)))
+                          (path:pop!)
+                          (painter:with-translation w+b 0
+                            (lambda ()
+                              (painter:draw-vertical-grid!
+                               (+ h+b b))))
+                          (painter:with-translation 0 h+b
+                            (lambda ()
+                              (painter:draw-horizontal-grid!
+                               (+ w+b b))))
+                          (increase! left by: w+b))))))
+             (set! left 0)
+             (increase! top by: h+b)))))
+
+  (define (width)::real
+    (let ((grid-border ::real (painter:grid-border)))
+      (fold-left (lambda (total::real next::real)
+                   ::real
+                   (+ total next grid-border))
+                 grid-border
+                 column-widths)))
+
+  (define (height)::real
+    (let ((grid-border ::real (painter:grid-border)))
+      (fold-left (lambda (total::real next::real)
+                   ::real
+                   (+ total next grid-border))
+                 grid-border
+                 row-heights)))
+
+#+END_SRC
+
+We see that we need two new methods in the ~Painter~
+interface, namely ~grid-border~, ~draw-horizontal-grid!~
+and ~draw-vertical-grid!~:
+
+#+BEGIN_SRC scheme :noweb-ref other-painter-sizes :noweb no-export
+  (grid-border)::real
+#+END_SRC
+
+#+BEGIN_SRC scheme :noweb-ref other-painter-line-rendering-methods :noweb no-export
+  (draw-horizontal-grid! width::real)::void
+  (draw-vertical-grid! height::real)::void
+#+END_SRC
+
+As to their implementation in the ~CharPainter~, they are
+again going to utilize box-drawing characters. However, this
+time it's going to be a bit more involved: we're first going
+to build a correspondence between particular line segments
+(in four directions) and binary numbers, and then we're
+going to use that infomation through the bitwise ~or~
+operation to merge specific pieces together:
+
+#+BEGIN_SRC scheme :noweb-ref CharPainter--body :noweb no-export
+  (define-private 4dirs-code
+    (let ((4dirs (mapping (4p::char)::int 0)))
+      (set! (4dirs #\space) #b0000)
+      (set! (4dirs #\╵) #b0001)
+      (set! (4dirs #\╶) #b0010)
+      (set! (4dirs #\└) #b0011)
+      (set! (4dirs #\╷) #b0100)
+      (set! (4dirs #\│) #b0101)
+      (set! (4dirs #\┌) #b0110)
+      (set! (4dirs #\├) #b0111)
+      (set! (4dirs #\╴) #b1000)
+      (set! (4dirs #\┘) #b1001)
+      (set! (4dirs #\─) #b1010)
+      (set! (4dirs #\┴) #b1011)
+      (set! (4dirs #\┐) #b1100)
+      (set! (4dirs #\┤) #b1101)
+      (set! (4dirs #\┬) #b1110)
+      (set! (4dirs #\┼) #b1111)
+      4dirs))
+
+  (define-private 4dirs ::(array-of char)
+    ((array-of char) #\space
+     #\╵ #\╶ #\└ #\╷ #\│
+     #\┌ #\├ #\╴ #\┘ #\─
+     #\┴ #\┐ #\┤ #\┬ #\┼))
+
+  (define-private (4dirs-put! c::char x::int y::int)::void
+    (let* ((current (get x y))
+           (new (4dirs (bitwise-ior
+                    (4dirs-code current)
+                    (4dirs-code c)))))
+      (put! new x y)))
+
+  (define (draw-horizontal-grid! width::real)::void
+    (4dirs-put! #\╶ 0 0)
+    (for i from: 1 below: (- width 1)
+         (4dirs-put! #\─ i 0))
+    (4dirs-put! #\╴ (- width 1) 0))
+
+  (define (draw-vertical-grid! height::real)::void
+    (4dirs-put! #\╷ 0 0)
+    (for i from: 1 below: (- height 1)
+         (4dirs-put! #\│ 0 i))
+    (4dirs-put! #\╵ 0 (- height 1)))
+
+  (define (grid-border)::real 1)
+#+END_SRC
+
+There are of course other methods that we need to implement.
+As we should remember, every ~Element~ needs to have the
+~element-at~ and ~last-index~ methods for indexing its
+components. In our case, the indices will of course refer to
+subsequent elements of our array of arrays. However, we also
+want to be able to refer to the ~Grid~ ~Element~ itself, and
+-- following the convention that we established when we were
+desigining the ~Comb~ class -- we will use the index ~0~ to
+refer to the beginning of ~Grid~, and ~(last-index)~ to
+refer to its end.
+
+#+BEGIN_SRC scheme :noweb-ref Grid--definition :noweb no-export
+  (define (last-index)::int
+    (+ (* (row-heights:size) (column-widths:size)) 1))
+
+  (define (element-at index::int)::Element
+    (if (or (= index 0) (= index (last-index)))
+        (this)
+        (let* ((index ::int (- index 1))
+               (row ::int (quotient
+                           index
+                           (column-widths:size)))
+               (column ::int (remainder
+                              index
+                              (column-widths:size))))
+          (or ((data row) column)
+              (this)))))
+
+#+END_SRC
+
+Another method that is required by the ~Tile~ interface is
+~cursor-under*~. It will rely on a helper method that we're
+going to call ~element-under~, that finds the row and the
+column number of given coordintates:
+
+#+BEGIN_SRC scheme :noweb-ref Grid--definition :noweb no-export
+  (define-protected (element-under left::real top::real)
+    ::(Values Tile int int real real)
+    (let*-values
+        (((grid-border) (painter:grid-border))
+         ((row local-top on-horizontal?)
+          (let loop ((row ::int 0)
+                     (ceiling ::real grid-border))
+            (if (is top < ceiling)
+                (values row top #true)
+                (let ((height ::real (row-heights row)))
+                  (if (is top < (+ ceiling height))
+                      (values row (- top ceiling) #false)
+                      (loop (+ row 1)
+                            (+ ceiling height grid-border)))))))
+         ((column local-left on-vertical?)
+          (let loop ((column ::int 0)
+                     (wall ::real grid-border))
+            (if (is left < wall)
+                (values column left #true)
+                (let ((width ::real (column-widths column)))
+                  (if (is left < (+ wall width))
+                      (values column
+                              (- left wall)
+                              #false)
+                      (loop (+ column 1)
+                            (+ wall width grid-border)))))))
+         ((result) (if (or on-horizontal? on-vertical?)
+                              (this)
+                              ((data row) column))))
+      (values
+       result row column local-left local-top)))
+
+  (define (cursor-under* x ::real y ::real path ::Cursor)
+    ::(maybe (Values Cursor x y))
+    (let-values (((tile::Tile row::int column::int x::real y::real)
+                  (element-under x y)))
+      (cond
+       ((is row >= (row-heights:size))
+        (path:push! (last-index))
+        (values path x y))
+       ((is column >= (column-widths:size))
+        (path:push! (* (+ row 1) (column-widths:size)))
+        (values path x y))
+       (else
+        (path:push! (+ (* row (column-widths:size))
+                       column 1))
+        (values path x y)))))
+
+#+END_SRC
+
+The ~element-under~ helper method is also going to be used
+by the methods of the ~Interactive~ interface related to
+pointing device support:
+
+#+BEGIN_SRC scheme :noweb-ref Grid--definition :noweb no-export
+  (define (tap! finger::byte #;at x::real y::real)
+    ::boolean
+    (given ((tile::Enchanted row::int column::int left::real top::real
+                             (element-under x y)))
+      (if (eq? tile (this))
+          #false
+          (tile:tap! finger left top))))
+
+  (define (double-tap! finger::byte #;at x::real y::real)::boolean
+    (given ((tile::Enchanted row::int column::int left::real top::real
+                             (element-under x y)))
+      (if (eq? tile (this))
+          #false
+          (tile:double-tap! finger left top))))
+
+  (define (press! finger::byte #;at x::real y::real)::(maybe Drag)
+    (given ((tile::Enchanted row::int column::int left::real top::real
+                             (element-under x y)))
+      (if (eq? tile (this))
+          #false
+          (tile:press! finger left top))))
+
+  (define (second-press! finger::byte #;at x::real y::real)
+    ::(maybe Drag)
+    (given ((tile::Enchanted row::int column::int left::real top::real
+                             (element-under x y)))
+      (if (eq? tile (this))
+          #false
+          (tile:second-press! finger left top))))
+
+  (define (long-press! finger::byte #;at x::real y::real)
+    ::(maybe Drag)
+    (given ((tile::Enchanted row::int column::int left::real top::real
+                        (element-under x y)))
+      (if (eq? tile (this))
+          #false
+          (tile:long-press! finger left top))))
+
+#+END_SRC
+
+???
+
+#+BEGIN_SRC scheme :noweb-ref Grid--definition :noweb no-export
+
+  (define (key-typed! key-code::KeyCode)::boolean
+    ;; tutaj to powinniśmy zrobić tak, że:
+    ;; strzałki w lewo i w prawo to oczywiście
+    ;; ruch kursorem (aczkolwiek to może działać
+    ;; jeszcze z wyższego poziomu),
+    ;; strzałki w górę i w dół przenoszą nas o
+    ;; (column-widths:size)
+    #f)
+
+  (define (can-be-dragged-from? x::real y::real)::boolean
+    (let ((grid-border ::real (painter:grid-border)))
+      (or (is x < grid-border)
+          (is grid-border > y))))
+
+#+END_SRC
+
+Finally, we need to register the ~Grid~ extension in our
+subsystem. We have to remember that the constructor receives
+the result of parsing the entire form ~[Grid <rows>]~, where
+~<rows>~ is itself also a ~Tile~ -- presumaby a ~Comb~ whose
+content is also a ~Comb~. Therefore we need to convert it to
+a ~(sequence-of sequence)~ and then pass it on to the
+~Grid~'s constructor.
+
+#+BEGIN_SRC scheme :noweb-ref Grid--extension-registration :noweb no-export
   (register-extension!
    'Grid
    (lambda (source ::Comb)
      ::Enchanted
-     (given ((`(Grid ,rows) source)
+     (given* ((`(Grid ,rows::Comb)::Comb source)
+              (rows ::List (rows:content))
+              ((every (is _ Comb?) rows)))
+       (Grid (map (lambda (comb::Comb)
+                    (comb:content))
+                  rows)))))
+
+#+END_SRC
+
+A ~Grid~ is an extension, but it is a built-in extension
+than can be available during the parsing of a ~Document~.
 
 
-     (Grid
-     ...))
-
+#+BEGIN_SRC scheme :noweb-ref grasp-terminal:dependencies :noweb no-export
+  (import (document extensions grids))
 #+END_SRC
 
 
